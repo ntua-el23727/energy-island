@@ -3,6 +3,7 @@ package gr.ntua.medialab.ui;
 import gr.ntua.medialab.FileHandler;
 import gr.ntua.medialab.Island;
 import gr.ntua.medialab.Plan;
+import gr.ntua.medialab.ValidationError;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
@@ -16,6 +17,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
+import java.util.List;
 import java.util.Locale;
 
 // The whole window: the summary on the left and the three tabs on the right
@@ -73,21 +75,29 @@ public class MainWindow extends BorderPane {
         if (id == null || id.equals(island.getId())) {
             return;
         }
-        try {
-            island = fileHandler.loadScenario(id);
-            plan = new Plan(); // the old plan was for the other island
-            updateSummary();
-        } catch (Exception e) {
-            // the old island is still open, because the loading stopped before we changed it
-            showError("Το σενάριο «" + id + "» δεν φορτώθηκε. Κάποιο αρχείο του λείπει ή έχει λάθος.");
-            scenarioBox.setValue(island.getId());
+        Island newIsland = fileHandler.loadScenario(id);
+        if (newIsland == null) {
+            showErrors("Το σενάριο «" + id + "» δεν φορτώθηκε.", fileHandler.getErrors());
+            scenarioBox.setValue(island.getId()); // the old island stays open
+            return;
         }
+        island = newIsland;
+        plan = new Plan(); // the old plan was for the other island
+        updateSummary();
     }
 
-    private void showError(String message) {
-        Alert alert = new Alert(Alert.AlertType.ERROR, message);
+    // all the errors together, one in each line
+    private void showErrors(String title, List<ValidationError> errors) {
+        String text = title + "\n";
+        for (ValidationError error : errors) {
+            text = text + "\n" + error;
+        }
+
+        Alert alert = new Alert(Alert.AlertType.ERROR, text);
         alert.setTitle("Σφάλμα");
         alert.setHeaderText(null);
+        alert.setGraphic(null); // no icon
+        alert.getDialogPane().setMinHeight(Region.USE_PREF_SIZE); // or else a long message is cut
         alert.showAndWait();
     }
 
