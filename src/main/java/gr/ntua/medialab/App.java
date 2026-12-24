@@ -10,9 +10,9 @@ public class App extends Application {
     @Override
     public void start(Stage stage) throws Exception {
         FileHandler fileHandler = new FileHandler();
-        Island island = fileHandler.loadScenario("a"); // only until we have the menu (B5)
+        Island island = fileHandler.loadScenario("a"); // the one we open first
 
-        MainWindow window = new MainWindow(island);
+        MainWindow window = new MainWindow(fileHandler, island);
 
         stage.setTitle("MediaLab Energy Island");
         stage.setScene(new Scene(window, 1100, 700));

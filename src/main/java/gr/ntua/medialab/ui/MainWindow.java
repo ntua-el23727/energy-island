@@ -1,22 +1,32 @@
 package gr.ntua.medialab.ui;
 
+import gr.ntua.medialab.FileHandler;
 import gr.ntua.medialab.Island;
 import gr.ntua.medialab.Plan;
 import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.control.Alert;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 import java.util.Locale;
 
 // The whole window: the summary on the left and the three tabs on the right
 public class MainWindow extends BorderPane {
+    private final FileHandler fileHandler;
+
     // the island and the plan we work on now, all the tabs use the same ones
-    private final Island island;
-    private final Plan plan;
+    private Island island;
+    private Plan plan;
+
+    private final ComboBox<String> scenarioBox = new ComboBox<>(); // the dropdown with the scenarios
 
     private final Label nameLabel = new Label();
     private final Label budgetLabel = new Label();
@@ -25,7 +35,8 @@ public class MainWindow extends BorderPane {
     private final Label renewableLabel = new Label();
     private final Label acceptableLabel = new Label();
 
-    public MainWindow(Island island) {
+    public MainWindow(FileHandler fileHandler, Island island) {
+        this.fileHandler = fileHandler;
         this.island = island;
         this.plan = new Plan();
 
@@ -34,6 +45,50 @@ public class MainWindow extends BorderPane {
         setCenter(splitPane);
 
         updateSummary();
+    }
+
+    private HBox createLoadBox() {
+        fillScenarioBox();
+        // read the folders again every time the list opens, there may be a new one
+        scenarioBox.setOnShowing(event -> fillScenarioBox());
+        scenarioBox.setOnAction(event -> loadScenario(scenarioBox.getValue()));
+
+        Label loadLabel = new Label("Φόρτωση σεναρίου:");
+        loadLabel.setMinWidth(Region.USE_PREF_SIZE); // or else the text is cut when there is little space
+
+        HBox loadBox = new HBox(10); // 10 pixels between the text and the dropdown
+        loadBox.setAlignment(Pos.CENTER_LEFT);
+        loadBox.getChildren().add(loadLabel);
+        loadBox.getChildren().add(scenarioBox);
+        return loadBox;
+    }
+
+    private void fillScenarioBox() {
+        scenarioBox.getItems().setAll(fileHandler.listScenarios());
+        scenarioBox.setValue(island.getId());
+    }
+
+    private void loadScenario(String id) {
+        // JavaFX also calls this when we fill the list ourselves, then there is nothing to load
+        if (id == null || id.equals(island.getId())) {
+            return;
+        }
+        try {
+            island = fileHandler.loadScenario(id);
+            plan = new Plan(); // the old plan was for the other island
+            updateSummary();
+        } catch (Exception e) {
+            // the old island is still open, because the loading stopped before we changed it
+            showError("Το σενάριο «" + id + "» δεν φορτώθηκε. Κάποιο αρχείο του λείπει ή έχει λάθος.");
+            scenarioBox.setValue(island.getId());
+        }
+    }
+
+    private void showError(String message) {
+        Alert alert = new Alert(Alert.AlertType.ERROR, message);
+        alert.setTitle("Σφάλμα");
+        alert.setHeaderText(null);
+        alert.showAndWait();
     }
 
     // call this every time the island or the plan changes
@@ -54,6 +109,7 @@ public class MainWindow extends BorderPane {
 
         VBox summary = new VBox(10); // 10 pixels between the lines
         summary.setPadding(new Insets(15));
+        summary.getChildren().add(createLoadBox());
         summary.getChildren().add(nameLabel);
         summary.getChildren().add(budgetLabel);
         summary.getChildren().add(investmentLabel);
