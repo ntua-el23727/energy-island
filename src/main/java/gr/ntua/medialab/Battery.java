@@ -1,12 +1,13 @@
 package gr.ntua.medialab;
 
-/** A battery from the catalog. Its current level is not here: it belongs to the simulation. */
+// We don't keep the current charge here, because the same battery can be on two sites.
+// The simulator keeps track of it.
 public class Battery extends Unit {
     private final double size;   // kWh
-    private final double pmax;   // kW, for charging and discharging
-    private final double eff;    // charging efficiency, 0 to 1
-    private final double socMin; // lowest level, as a fraction of size
-    private final double socMax; // highest level, as a fraction of size
+    private final double pmax;   // kW, same limit for charging and discharging
+    private final double eff;    // 0-1, how much of the energy is really stored when charging
+    private final double socMin; // 0-1, we can't empty it more than this
+    private final double socMax; // 0-1, we can't fill it more than this
 
     public Battery(String id, double capex, double life, double size, double pmax, double eff,
                    double socMin, double socMax) {
@@ -16,6 +17,11 @@ public class Battery extends Unit {
         this.eff = eff;
         this.socMin = socMin;
         this.socMax = socMax;
+    }
+
+    @Override
+    public String getType() {
+        return "BATTERY";
     }
 
     public double getSize() {

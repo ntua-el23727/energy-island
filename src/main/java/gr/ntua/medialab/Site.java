@@ -2,12 +2,12 @@ package gr.ntua.medialab;
 
 import java.util.List;
 
-/** An empty plot where one catalog unit can be built. */
+// An empty spot on the map where we can build one thing
 public class Site {
     private final String id;
     private int x;
     private int y;
-    private List<String> allowed; // PV, WIND, BATTERY
+    private List<String> allowed; // what we can build here: PV, WIND, BATTERY
 
     public Site(String id, int x, int y, List<String> allowed) {
         this.id = id;

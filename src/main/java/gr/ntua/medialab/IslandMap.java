@@ -2,17 +2,17 @@ package gr.ntua.medialab;
 
 import java.util.List;
 
-/** The grid of terrain cells. (0, 0) is the top left corner. */
+// The map of the island. (0, 0) is the top left corner
 public class IslandMap {
     public static final char SEA = '~';
     public static final char LAND = '.';
     public static final char MOUNTAIN = '^';
     public static final char VILLAGE = 'H';
 
-    // First index is the row (y), second index is the column (x).
+    // careful: the row goes first, so it's cells[y][x]
     private final char[][] cells;
 
-    /** Each string is one row of the map. All rows must have the same length. */
+    // every string is one row of the map
     public IslandMap(List<String> rows) {
         cells = new char[rows.size()][];
         for (int y = 0; y < rows.size(); y++) {

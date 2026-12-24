@@ -1,12 +1,12 @@
 package gr.ntua.medialab;
 
-/** The diesel plant. Every island has exactly one. */
+// The diesel plant, there is only one on each island
 public class Diesel extends Unit {
-    private double pmin;  // kW, minimum power when it runs
-    private double pmax;  // kW
+    private double pmin;  // kW, it can't run lower than this
+    private double pmax;  // kW, the most it can give
     private double fuel;  // euro per kWh
     private double co2;   // kg CO2 per kWh
-    private double start; // euro per start
+    private double start; // euro, every time we turn it on
 
     public Diesel(String id, int x, int y, double pmin, double pmax, double fuel, double co2, double start) {
         super(id, x, y);
@@ -15,6 +15,11 @@ public class Diesel extends Unit {
         this.fuel = fuel;
         this.co2 = co2;
         this.start = start;
+    }
+
+    @Override
+    public String getType() {
+        return "DIESEL";
     }
 
     public double getPmin() {

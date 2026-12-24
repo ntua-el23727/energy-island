@@ -1,6 +1,6 @@
 package gr.ntua.medialab;
 
-/** What all five kinds of unit have in common. */
+// Diesel, Load, Solar, Wind and Battery all extend this class
 public abstract class Unit {
     private final String id;
     private int x;
@@ -8,16 +8,16 @@ public abstract class Unit {
     private final double capex;
     private final double life;
 
-    /** For units that already exist on the island (diesel, load). They cost nothing to build. */
+    // for diesel and loads: they are already on the island, so we don't pay for them
     protected Unit(String id, int x, int y) {
         this.id = id;
         this.x = x;
         this.y = y;
         this.capex = 0;
-        this.life = 1; // not used, but never 0 because we divide capex by life
+        this.life = 1; // we don't really need it here, but 0 would break capex / life
     }
 
-    /** For catalog units (solar, wind, battery). They have no position: it comes from the site. */
+    // for the things we can buy: no position yet, we get it from the site we build them on
     protected Unit(String id, double capex, double life) {
         this.id = id;
         this.x = -1;
@@ -25,6 +25,9 @@ public abstract class Unit {
         this.capex = capex;
         this.life = life;
     }
+
+    // same words as in the json files: DIESEL, LOAD, PV, WIND, BATTERY
+    public abstract String getType();
 
     public String getId() {
         return id;
