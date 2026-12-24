@@ -3,16 +3,37 @@ package gr.ntua.medialab;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 // Reads the scenario files and turns them into our objects
 public class FileHandler {
     private static final Path SCENARIOS = Path.of("src", "main", "resources", "medialab", "scenarios");
 
     private final ObjectMapper mapper = new ObjectMapper();
+
+    // the names of all the scenario folders, in alphabetical order
+    public List<String> listScenarios() {
+        List<String> names = new ArrayList<>();
+        File[] files = SCENARIOS.toFile().listFiles();
+        if (files == null) { // the scenarios folder doesn't exist
+            return names;
+        }
+        for (File file : files) {
+            if (file.isDirectory()) {
+                names.add(file.getName());
+            }
+        }
+        Collections.sort(names);
+        return names;
+    }
 
     // id is the name of the scenario folder, e.g. "a"
     public Island loadScenario(String id) throws IOException {
@@ -26,7 +47,7 @@ public class FileHandler {
         List<Unit> units = readUnits(islandFile.get("units"));
         List<Site> sites = readSites(islandFile.get("sites"));
         List<Unit> catalog = readCatalog(catalogFile.get("items"));
-        List<Day> days = new ArrayList<>(); // TODO S4: read the csv files
+        List<Day> days = readDays(folder.resolve("days"));
 
         return new Island(id, name, budget, map, units, sites, catalog, days);
     }
@@ -132,5 +153,52 @@ public class FileHandler {
         double socMin = node.get("soc_min").asDouble();
         double socMax = node.get("soc_max").asDouble();
         return new Battery(id, capex, life, size, pmax, eff, socMin, socMax);
+    }
+
+    // we read only the csv files that are in weights.json, the guide says to ignore the rest
+    private List<Day> readDays(Path daysFolder) throws IOException {
+        JsonNode weightsFile = mapper.readTree(daysFolder.resolve("weights.json").toFile());
+        JsonNode weights = weightsFile.get("weights");
+
+        List<Day> days = new ArrayList<>();
+        for (Map.Entry<String, JsonNode> entry : weights.properties()) {
+            String fileName = entry.getKey();
+            int weight = entry.getValue().asInt();
+            days.add(readDay(daysFolder, fileName, weight));
+        }
+        return days;
+    }
+
+    private Day readDay(Path daysFolder, String fileName, int weight) throws IOException {
+        List<String> lines = Files.readAllLines(daysFolder.resolve(fileName));
+        String[] header = lines.get(0).split(",");
+
+        double[] solar = null;
+        double[] wind = null;
+        Map<String, double[]> demand = new LinkedHashMap<>();
+
+        // the columns can be in any order, so we go by their names
+        for (int column = 0; column < header.length; column++) {
+            String name = header[column].trim();
+            double[] values = readColumn(lines, column);
+            if (name.equals("solar")) {
+                solar = values;
+            } else if (name.equals("wind_ms")) {
+                wind = values;
+            } else if (!name.equals("hour")) {
+                demand.put(name, values); // every other column is a load category
+            }
+        }
+        return new Day(fileName, weight, solar, wind, demand);
+    }
+
+    private double[] readColumn(List<String> lines, int column) {
+        double[] values = new double[24];
+        for (int hour = 0; hour < 24; hour++) {
+            String line = lines.get(hour + 1); // +1 because the first line is the header
+            String[] cells = line.split(",");
+            values[hour] = Double.parseDouble(cells[column].trim());
+        }
+        return values;
     }
 }
