@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "id": "w250",
+      "type": "HYDRO",
+      "size": 250,
+      "capex": 380000,
+      "life": 20,
+      "cutin": 3.0,
+      "rated": 12.0,
+      "cutout": 25.0
+    },
+    {
+      "id": "b400",
+      "type": "BATTERY",
+      "size": 400,
+      "capex": 160000,
+      "life": 12,
+      "pmax": 200,
+      "eff": 0.9,
+      "soc_min": 0.1,
+      "soc_max": 0.95
+    },
+    {
+      "id": "b800",
+      "type": "BATTERY",
+      "size": 800,
+      "capex": 300000,
+      "life": 12,
+      "pmax": 350,
+      "eff": 0.92,
+      "soc_min": 0.1,
+      "soc_max": 0.95
+    }
+  ]
+}
