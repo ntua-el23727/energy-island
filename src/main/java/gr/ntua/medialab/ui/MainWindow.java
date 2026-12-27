@@ -19,6 +19,9 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.Menu;
+import javafx.scene.control.MenuBar;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
@@ -42,6 +45,7 @@ public class MainWindow extends BorderPane {
     // the island and the plan we work on now, all the tabs use the same ones
     private Island island;
     private Plan plan;
+    private boolean hasChanges = false; // true if the island is different from its file
 
     private final MapView mapView;
 
@@ -73,8 +77,44 @@ public class MainWindow extends BorderPane {
         splitPane.setDividerPositions(0.25); // the map needs more space than the summary
         SplitPane.setResizableWithParent(summary, false); // the summary keeps its width when the window grows
         setCenter(splitPane);
+        setTop(createMenu());
 
         updateSummary();
+    }
+
+    private MenuBar createMenu() {
+        MenuItem loadItem = new MenuItem("Φόρτωση σεναρίου");
+        loadItem.setOnAction(event -> scenarioBox.show()); // opens the dropdown on the left
+        MenuItem saveItem = new MenuItem("Αποθήκευση σεναρίου");
+        saveItem.setOnAction(event -> saveScenario());
+
+        Menu fileMenu = new Menu("Αρχείο");
+        fileMenu.getItems().add(loadItem);
+        fileMenu.getItems().add(saveItem);
+        return new MenuBar(fileMenu);
+    }
+
+    private void saveScenario() {
+        if (!fileHandler.saveIsland(island)) {
+            showErrors("Το σενάριο δεν αποθηκεύτηκε.", fileHandler.getErrors());
+            return;
+        }
+        hasChanges = false;
+        toolLabel.setText("Το σενάριο αποθηκεύτηκε.");
+    }
+
+    // asks the user only if there are changes that are not saved. App uses it too, before it closes
+    public boolean canLoseChanges() {
+        if (!hasChanges) {
+            return true;
+        }
+        Alert question = new Alert(Alert.AlertType.CONFIRMATION,
+                "Υπάρχουν αλλαγές που δεν αποθηκεύτηκαν. Να συνεχίσω και να χαθούν;", ButtonType.YES, ButtonType.NO);
+        question.setTitle("Αλλαγές");
+        question.setHeaderText(null);
+        question.setGraphic(null); // no icon
+        question.showAndWait();
+        return question.getResult() == ButtonType.YES;
     }
 
     private HBox createLoadBox() {
@@ -103,6 +143,10 @@ public class MainWindow extends BorderPane {
         if (id == null || id.equals(island.getId())) {
             return;
         }
+        if (!canLoseChanges()) {
+            scenarioBox.setValue(island.getId());
+            return;
+        }
         Island newIsland = fileHandler.loadScenario(id);
         if (newIsland == null) {
             showErrors("Το σενάριο «" + id + "» δεν φορτώθηκε.", fileHandler.getErrors());
@@ -111,6 +155,7 @@ public class MainWindow extends BorderPane {
         }
         island = newIsland;
         plan = new Plan(); // the old plan was for the other island
+        hasChanges = false;
         stopMoving();
         updateSummary();
         mapView.setIsland(island);
@@ -241,16 +286,17 @@ public class MainWindow extends BorderPane {
         Site site = island.getSiteAt(x, y);
         // what is already in the cell must still be in a right place
         if (unit instanceof Load && symbol != IslandMap.VILLAGE) {
-            toolLabel.setText("Εδώ υπάρχει φορτίο, που μένει μόνο σε οικισμό (H).");
+            toolLabel.setText("Εδώ έχει φορτίο, που μένει μόνο σε οικισμό (H).");
             return;
         }
         if (unit instanceof Diesel || site != null) {
             if (symbol != IslandMap.LAND && symbol != IslandMap.MOUNTAIN) {
-                toolLabel.setText("Ό,τι υπάρχει εδώ μένει μόνο σε ξηρά (.) ή βουνό (^).");
+                toolLabel.setText("Ό,τι έχει εδώ μένει μόνο σε ξηρά (.) ή βουνό (^).");
                 return;
             }
         }
         island.getMap().setTerrain(x, y, symbol);
+        hasChanges = true;
         toolLabel.setText(""); // remove the old message
     }
 
@@ -292,6 +338,7 @@ public class MainWindow extends BorderPane {
         // the user can change the category and the scale later, with "παράμετροι"
         Load load = new Load(createId("v"), x, y, categories.get(0), 0.1);
         island.getUnits().add(load);
+        hasChanges = true;
         toolLabel.setText("Μπήκε το " + load.getId() + ".");
     }
 
@@ -334,6 +381,7 @@ public class MainWindow extends BorderPane {
         allowed.add("BATTERY");
         Site site = new Site(createId("s"), x, y, allowed);
         island.getSites().add(site);
+        hasChanges = true;
         toolLabel.setText("Μπήκε το " + site.getId() + ".");
     }
 
@@ -372,6 +420,7 @@ public class MainWindow extends BorderPane {
         if (movingSite != null) {
             movingSite.setPosition(x, y);
         }
+        hasChanges = true;
         stopMoving();
     }
 
@@ -390,11 +439,13 @@ public class MainWindow extends BorderPane {
         }
         if (unit != null) {
             island.getUnits().remove(unit);
+            hasChanges = true;
             toolLabel.setText("Σβήστηκε το " + unit.getId() + ".");
         }
         Site site = island.getSiteAt(x, y);
         if (site != null) {
             island.getSites().remove(site);
+            hasChanges = true;
             plan.remove(site.getId()); // nothing can be built there any more
             updateSummary();
             toolLabel.setText("Σβήστηκε το " + site.getId() + ".");
@@ -495,7 +546,9 @@ public class MainWindow extends BorderPane {
         if (!errors.isEmpty()) {
             island.getUnits().set(position, oldUnit); // undo
             showErrors("Δεν άλλαξε τίποτα.", errors);
+            return;
         }
+        hasChanges = true;
     }
 
     private void editSite(Site site) {
@@ -537,6 +590,7 @@ public class MainWindow extends BorderPane {
             return;
         }
         site.setAllowed(allowed);
+        hasChanges = true;
     }
 
     // throws NumberFormatException if the text is not a number
@@ -567,6 +621,7 @@ public class MainWindow extends BorderPane {
             return;
         }
         island.setBudget(budget);
+        hasChanges = true;
         budgetField.clear();
         updateSummary();
     }

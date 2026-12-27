@@ -1,9 +1,13 @@
 package gr.ntua.medialab;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.util.DefaultIndenter;
+import com.fasterxml.jackson.core.util.DefaultPrettyPrinter;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.File;
 import java.io.IOException;
@@ -16,7 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-// Reads the scenario files and turns them into our objects
+// Reads the scenario files and turns them into our objects, and saves the island
 public class FileHandler {
     private static final Path SCENARIOS = Path.of("src", "main", "resources", "medialab", "scenarios");
 
@@ -25,7 +29,7 @@ public class FileHandler {
     private static final String WEIGHTS_FILE = "days/weights.json";
 
     private final ObjectMapper mapper = new ObjectMapper();
-    private List<ValidationError> errors = new ArrayList<>(); // what was wrong in the last loading
+    private List<ValidationError> errors = new ArrayList<>(); // what was wrong in the last loading or saving
 
     public FileHandler() {
         // without this, Jackson doesn't complain about extra text after the end of the JSON
@@ -87,6 +91,80 @@ public class FileHandler {
             return null;
         }
         return island;
+    }
+
+    // writes the island in its island.json, the catalog and the days never change
+    // gives back false if it can't, then getErrors() says why
+    public boolean saveIsland(Island island) {
+        errors = new ArrayList<>();
+        IslandMap map = island.getMap();
+
+        ObjectNode root = mapper.createObjectNode();
+        root.put("name", island.getName());
+        root.put("width", map.getWidth());
+        root.put("height", map.getHeight());
+        root.put("budget", island.getBudget());
+        writeMap(root.putArray("map"), map);
+        writeUnits(root.putArray("units"), island.getUnits());
+        writeSites(root.putArray("sites"), island.getSites());
+
+        // each row of the map in its own line, or else we can't read the map in the file
+        DefaultPrettyPrinter printer = new DefaultPrettyPrinter();
+        printer.indentArraysWith(DefaultIndenter.SYSTEM_LINEFEED_INSTANCE);
+        try {
+            String text = mapper.writer(printer).writeValueAsString(root);
+            Files.writeString(SCENARIOS.resolve(island.getId()).resolve(ISLAND_FILE), text); // always in UTF-8
+            return true;
+        } catch (IOException e) {
+            addError(ISLAND_FILE, "", "Το αρχείο δεν γράφεται.");
+            return false;
+        }
+    }
+
+    private void writeMap(ArrayNode rows, IslandMap map) {
+        for (int y = 0; y < map.getHeight(); y++) {
+            String row = "";
+            for (int x = 0; x < map.getWidth(); x++) {
+                row = row + map.getTerrain(x, y);
+            }
+            rows.add(row);
+        }
+    }
+
+    private void writeUnits(ArrayNode unitNodes, List<Unit> units) {
+        for (Unit unit : units) {
+            ObjectNode node = unitNodes.addObject();
+            node.put("id", unit.getId());
+            node.put("type", unit.getType());
+            node.put("x", unit.getX());
+            node.put("y", unit.getY());
+            if (unit instanceof Diesel) {
+                Diesel diesel = (Diesel) unit;
+                node.put("pmin", diesel.getPmin());
+                node.put("pmax", diesel.getPmax());
+                node.put("fuel", diesel.getFuel());
+                node.put("co2", diesel.getCo2());
+                node.put("start", diesel.getStart());
+            } else if (unit instanceof Load) {
+                Load load = (Load) unit;
+                node.put("category", load.getCategory());
+                node.put("scale", load.getScale());
+            }
+        }
+    }
+
+    // same order as in the list, because the batteries are used in this order
+    private void writeSites(ArrayNode siteNodes, List<Site> sites) {
+        for (Site site : sites) {
+            ObjectNode node = siteNodes.addObject();
+            node.put("id", site.getId());
+            node.put("x", site.getX());
+            node.put("y", site.getY());
+            ArrayNode allowed = node.putArray("allowed");
+            for (String type : site.getAllowed()) {
+                allowed.add(type);
+            }
+        }
     }
 
     // reads a whole JSON file, gives back null if it can't

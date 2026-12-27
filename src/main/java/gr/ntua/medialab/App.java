@@ -24,7 +24,13 @@ public class App extends Application {
         MainWindow window = new MainWindow(fileHandler, island);
 
         stage.setTitle("MediaLab Energy Island");
-        stage.setScene(new Scene(window, 1100, 700));
+        stage.setScene(new Scene(window, 1100, 730));
+        // the X of the window: consume() cancels the closing
+        stage.setOnCloseRequest(event -> {
+            if (!window.canLoseChanges()) {
+                event.consume();
+            }
+        });
         stage.show();
     }
 
