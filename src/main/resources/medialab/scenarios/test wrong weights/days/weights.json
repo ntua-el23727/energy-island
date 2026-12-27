@@ -1,0 +1,9 @@
+{
+  "weights": {
+    "winter.csv": 90,
+    "spring.csv": 88,
+    "summer.csv": 62,
+    "autumn.csv": 81,
+    "windless.csv": 14
+  }
+}

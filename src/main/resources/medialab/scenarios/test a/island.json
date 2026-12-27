@@ -1,0 +1,92 @@
+{
+  "name": "Νήσος Άλφα",
+  "width": 20,
+  "height": 3,
+  "budget": 900000,
+  "map": [
+    "~~~~~~~~..~..~~~~~~~",
+    "~~~.....^^......~~~~",
+    "~~~...HH.........~~~"
+  ],
+  "units": [
+    {
+      "id": "d1",
+      "type": "DIESEL",
+      "x": 8,
+      "y": 0,
+      "pmin": 100,
+      "pmax": 700,
+      "fuel": 0.3,
+      "co2": 0.75,
+      "start": 30
+    },
+    {
+      "id": "v1",
+      "type": "LOAD",
+      "x": 6,
+      "y": 2,
+      "category": "village",
+      "scale": 0.35
+    },
+    {
+      "id": "v2",
+      "type": "LOAD",
+      "x": 7,
+      "y": 2,
+      "category": "village",
+      "scale": 0.2
+    }
+  ],
+  "sites": [
+    {
+      "id": "s1",
+      "x": 11,
+      "y": 0,
+      "allowed": [
+        "WIND"
+      ]
+    },
+    {
+      "id": "s2",
+      "x": 10,
+      "y": 1,
+      "allowed": [
+        "WIND"
+      ]
+    },
+    {
+      "id": "s3",
+      "x": 3,
+      "y": 2,
+      "allowed": [
+        "PV",
+        "BATTERY"
+      ]
+    },
+    {
+      "id": "s4",
+      "x": 8,
+      "y": 2,
+      "allowed": [
+        "PV"
+      ]
+    },
+    {
+      "id": "s5",
+      "x": 10,
+      "y": 2,
+      "allowed": [
+        "BATTERY"
+      ]
+    },
+    {
+      "id": "s6",
+      "x": 13,
+      "y": 2,
+      "allowed": [
+        "PV",
+        "WIND"
+      ]
+    }
+  ]
+}
