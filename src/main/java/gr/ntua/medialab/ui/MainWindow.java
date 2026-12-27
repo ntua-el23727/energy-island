@@ -9,6 +9,7 @@ import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
@@ -28,6 +29,8 @@ public class MainWindow extends BorderPane {
     private Island island;
     private Plan plan;
 
+    private final MapView mapView;
+
     private final ComboBox<String> scenarioBox = new ComboBox<>(); // the dropdown with the scenarios
 
     private final Label nameLabel = new Label();
@@ -41,9 +44,12 @@ public class MainWindow extends BorderPane {
         this.fileHandler = fileHandler;
         this.island = island;
         this.plan = new Plan();
+        this.mapView = new MapView(island);
 
-        SplitPane splitPane = new SplitPane(createSummary(), createTabs());
+        VBox summary = createSummary();
+        SplitPane splitPane = new SplitPane(summary, createTabs());
         splitPane.setDividerPositions(0.25); // the map needs more space than the summary
+        SplitPane.setResizableWithParent(summary, false); // the summary keeps its width when the window grows
         setCenter(splitPane);
 
         updateSummary();
@@ -84,6 +90,7 @@ public class MainWindow extends BorderPane {
         island = newIsland;
         plan = new Plan(); // the old plan was for the other island
         updateSummary();
+        mapView.setIsland(island);
     }
 
     // all the errors together, one in each line
@@ -145,7 +152,7 @@ public class MainWindow extends BorderPane {
     // first tab: change the island and choose the plan
     private BorderPane createEditor() {
         BorderPane editor = new BorderPane();
-        editor.setCenter(new Label("Εδώ θα μπει ο χάρτης και η επεξεργασία"));
+        editor.setCenter(new ScrollPane(mapView)); // a big map may not fit in the window
         return editor;
     }
 
