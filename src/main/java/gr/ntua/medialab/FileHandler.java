@@ -56,8 +56,8 @@ public class FileHandler {
         return names;
     }
 
-    // id is the name of the scenario folder, e.g. "a"
-    // gives back null if there are mistakes in the files, then getErrors() has all of them
+    // id is the name of the folder, e.g. "a".
+    // Gives back null if there are mistakes in the files, then getErrors() has all of them
     public Island loadScenario(String id) {
         errors = new ArrayList<>();
         Path folder = SCENARIOS.resolve(id);
@@ -93,8 +93,8 @@ public class FileHandler {
         return island;
     }
 
-    // writes the island in its island.json, the catalog and the days never change
-    // gives back false if it can't, then getErrors() says why
+    // Writes only island.json, because the app never changes the catalog and the days.
+    // Gives back false if it can't, then getErrors() says why
     public boolean saveIsland(Island island) {
         errors = new ArrayList<>();
         IslandMap map = island.getMap();
@@ -108,7 +108,7 @@ public class FileHandler {
         writeUnits(root.putArray("units"), island.getUnits());
         writeSites(root.putArray("sites"), island.getSites());
 
-        // each row of the map in its own line, or else we can't read the map in the file
+        // one row of the map in each line, so that we can still see the map when we open the file
         DefaultPrettyPrinter printer = new DefaultPrettyPrinter();
         printer.indentArraysWith(DefaultIndenter.SYSTEM_LINEFEED_INSTANCE);
         try {
@@ -293,7 +293,7 @@ public class FileHandler {
         return value;
     }
 
-    // If there is no id we use the position, e.g. "units 2", so that the messages can say where the mistake is
+    // if there is no id we say e.g. "units 2", so that the user can still find the mistake
     private String readId(String file, String list, int position, JsonNode node) {
         String element = list + " " + position;
         String id = readText(file, element, node, "id");
@@ -315,7 +315,7 @@ public class FileHandler {
         return new IslandMap(rows);
     }
 
-    // this is here and not in Validator, because IslandMap doesn't keep the width and height of the file
+    // not in Validator, because only here we still know the width and the height that the file says
     private void checkMapSize(List<String> rows, int width, int height) {
         if (width <= 0 || height <= 0) {
             addError(ISLAND_FILE, "", "Τα «width» και «height» πρέπει να είναι μεγαλύτερα από 0.");

@@ -30,6 +30,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
@@ -40,24 +41,22 @@ import java.util.Locale;
 
 // The whole window: the summary on the left and the three tabs on the right
 public class MainWindow extends BorderPane {
-    private static final int MAX_SIZE = 50; // cells, a bigger new map would be slow to draw
+    private static final int MAX_SIZE = 50; // boxes, we draw the whole map after each click so a huge one is slow
 
     private final FileHandler fileHandler;
 
     // the island and the plan we work on now, all the tabs use the same ones
     private Island island;
     private Plan plan;
-    private boolean hasChanges = false; // true if the island is different from its file
+    private boolean hasChanges = false; // did the user change something after the last save?
 
     private final MapView mapView;
-
     private final ComboBox<String> scenarioBox = new ComboBox<>(); // the dropdown with the scenarios
-
     private final ComboBox<String> toolBox = new ComboBox<>(); // what a click on the map does
     private final Label toolLabel = new Label(); // a short message next to the tools
     private final TextField budgetField = new TextField();
 
-    // what we are moving now, both are null if nothing
+    // what we are moving right now, both are null if we are not moving anything
     private Unit movingUnit;
     private Site movingSite;
 
@@ -93,9 +92,7 @@ public class MainWindow extends BorderPane {
         saveItem.setOnAction(event -> saveScenario());
 
         Menu fileMenu = new Menu("Αρχείο");
-        fileMenu.getItems().add(newItem);
-        fileMenu.getItems().add(loadItem);
-        fileMenu.getItems().add(saveItem);
+        fileMenu.getItems().addAll(newItem, loadItem, saveItem);
         return new MenuBar(fileMenu);
     }
 
@@ -121,43 +118,33 @@ public class MainWindow extends BorderPane {
         form.addRow(3, new Label("Προϋπολογισμός (€):"), newBudgetField);
         form.addRow(4, new Label("Αντιγραφή αρχείων από:"), sourceBox);
 
-        Alert window = new Alert(Alert.AlertType.CONFIRMATION);
-        window.setTitle("Δημιουργία σεναρίου");
-        window.setHeaderText(null);
-        window.setGraphic(null); // no icon
-        window.getDialogPane().setContent(form);
-        window.showAndWait();
-        if (window.getResult() != ButtonType.OK) {
+        if (!showForm("Δημιουργία σεναρίου", form)) {
             return;
         }
 
         String name = nameField.getText().trim();
         if (!isCorrectName(name)) {
-            showErrors("Το όνομα πρέπει να έχει μόνο γράμματα, αριθμούς, κενά, - και _.", new ArrayList<>());
+            showMessage("Το όνομα πρέπει να έχει μόνο γράμματα, αριθμούς, κενά, - και _.");
             return;
         }
         int width;
         int height;
+        double budget;
         try {
             width = Integer.parseInt(widthField.getText().trim());
             height = Integer.parseInt(heightField.getText().trim());
+            budget = readNumber(newBudgetField);
         } catch (NumberFormatException e) {
-            width = 0; // not a number, so show the message below
-            height = 0;
+            showMessage("Το πλάτος και το ύψος πρέπει να είναι ακέραιοι, και ο προϋπολογισμός αριθμός.");
+            return;
         }
         if (width < 1 || width > MAX_SIZE || height < 1 || height > MAX_SIZE) {
-            showErrors("Το πλάτος και το ύψος πρέπει να είναι ακέραιοι από 1 έως " + MAX_SIZE + ".", new ArrayList<>());
+            showMessage("Το πλάτος και το ύψος πρέπει να είναι από 1 έως " + MAX_SIZE + ".");
             return;
         }
 
-        double budget;
-        try {
-            budget = readNumber(newBudgetField);
-        } catch (NumberFormatException e) {
-            budget = -1; // not a number, so show the message below
-        }
         if (budget < 0) {
-            showErrors("Ο προϋπολογισμός πρέπει να είναι αριθμός από 0 και πάνω, π.χ. 900000.", new ArrayList<>());
+            showMessage("Ο προϋπολογισμός δεν μπορεί να είναι αρνητικός.");
             return;
         }
 
@@ -165,7 +152,7 @@ public class MainWindow extends BorderPane {
             showErrors("Το σενάριο δεν δημιουργήθηκε.", fileHandler.getErrors());
             return;
         }
-        hasChanges = false; // we already asked, so loadScenario must not ask again
+        hasChanges = false; // we already asked above, or else loadScenario asks again
         loadScenario(name);
         fillScenarioBox();
     }
@@ -190,7 +177,7 @@ public class MainWindow extends BorderPane {
         toolLabel.setText("Το σενάριο αποθηκεύτηκε.");
     }
 
-    // asks the user only if there are changes that are not saved. App uses it too, before it closes
+    // Asks the user if there are unsaved changes. App also calls it when we press the X
     public boolean canLoseChanges() {
         if (!hasChanges) {
             return true;
@@ -206,17 +193,15 @@ public class MainWindow extends BorderPane {
 
     private HBox createLoadBox() {
         fillScenarioBox();
-        // read the folders again every time the list opens, there may be a new one
+        // look in the folder every time the list opens, there may be a new scenario
         scenarioBox.setOnShowing(event -> fillScenarioBox());
         scenarioBox.setOnAction(event -> loadScenario(scenarioBox.getValue()));
 
         Label loadLabel = new Label("Φόρτωση σεναρίου:");
         loadLabel.setMinWidth(Region.USE_PREF_SIZE); // or else the text is cut when there is little space
 
-        HBox loadBox = new HBox(10); // 10 pixels between the text and the dropdown
+        HBox loadBox = new HBox(10, loadLabel, scenarioBox); // 10 pixels between them
         loadBox.setAlignment(Pos.CENTER_LEFT);
-        loadBox.getChildren().add(loadLabel);
-        loadBox.getChildren().add(scenarioBox);
         return loadBox;
     }
 
@@ -226,7 +211,7 @@ public class MainWindow extends BorderPane {
     }
 
     private void loadScenario(String id) {
-        // JavaFX also calls this when we fill the list ourselves, then there is nothing to load
+        // this also runs when we fill the list ourselves, then there is nothing to load
         if (id == null || id.equals(island.getId())) {
             return;
         }
@@ -254,13 +239,27 @@ public class MainWindow extends BorderPane {
         for (ValidationError error : errors) {
             text = text + "\n" + error;
         }
+        showMessage(text);
+    }
 
+    private void showMessage(String text) {
         Alert alert = new Alert(Alert.AlertType.ERROR, text);
         alert.setTitle("Σφάλμα");
         alert.setHeaderText(null);
         alert.setGraphic(null); // no icon
         alert.getDialogPane().setMinHeight(Region.USE_PREF_SIZE); // or else a long message is cut
         alert.showAndWait();
+    }
+
+    // a small window with our own fields, gives back true if the user pressed OK
+    private boolean showForm(String title, Pane form) {
+        Alert window = new Alert(Alert.AlertType.CONFIRMATION);
+        window.setTitle(title);
+        window.setHeaderText(null);
+        window.setGraphic(null); // no icon
+        window.getDialogPane().setContent(form);
+        window.showAndWait();
+        return window.getResult() == ButtonType.OK;
     }
 
     // call this every time the island or the plan changes
@@ -279,23 +278,17 @@ public class MainWindow extends BorderPane {
         nameLabel.setStyle("-fx-font-size: 20px; -fx-font-weight: bold;");
         nameLabel.setWrapText(true);
 
-        VBox summary = new VBox(10); // 10 pixels between the lines
-        summary.setPadding(new Insets(15));
-        summary.getChildren().add(createLoadBox());
-        summary.getChildren().add(nameLabel);
-        summary.getChildren().add(budgetLabel);
-        summary.getChildren().add(investmentLabel);
-        summary.getChildren().add(costLabel);
-        summary.getChildren().add(renewableLabel);
-        summary.getChildren().add(acceptableLabel);
-
         Label helpLabel = new Label("Οδηγίες:\n"
                 + "1. Διάλεξε σενάριο από τη λίστα πάνω.\n"
                 + "2. Διάλεξε ενέργεια και πάτα ένα κουτί στον χάρτη.\n"
-                + "3. Στη μετακίνηση πάτα πρώτα τι θα πάει και μετά πού.");
+                + "3. Για μετακίνηση πάτα πρώτα τι θα πάει και μετά πού.");
         helpLabel.setWrapText(true);
         helpLabel.setMinHeight(Region.USE_PREF_SIZE); // or else the text is cut in a small window
-        summary.getChildren().add(helpLabel);
+
+        VBox summary = new VBox(10); // 10 pixels between the lines
+        summary.setPadding(new Insets(15));
+        summary.getChildren().addAll(createLoadBox(), nameLabel, budgetLabel, investmentLabel,
+                costLabel, renewableLabel, acceptableLabel, helpLabel);
         return summary;
     }
 
@@ -304,34 +297,28 @@ public class MainWindow extends BorderPane {
         Tab simulationTab = new Tab("Προσομοίωση", createSimulation());
         Tab optimizerTab = new Tab("Βελτιστοποίηση", createOptimizer());
 
-        TabPane tabs = new TabPane();
-        tabs.getTabs().add(editorTab);
-        tabs.getTabs().add(simulationTab);
-        tabs.getTabs().add(optimizerTab);
+        TabPane tabs = new TabPane(editorTab, simulationTab, optimizerTab);
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE); // no X on the tabs
         return tabs;
     }
 
     // first tab: change the island and choose the plan
     private BorderPane createEditor() {
-        toolBox.getItems().addAll("~ θάλασσα", ". ξηρά", "^ βουνό", "H οικισμός",
-                "νέο φορτίο", "νέα θέση", "μετακίνηση", "διαγραφή", "παράμετροι");
+        toolBox.getItems().addAll("έδαφος: ~ θάλασσα", "έδαφος: . ξηρά", "έδαφος: ^ βουνό", "έδαφος: H οικισμός",
+                "βάλε σπίτι (φορτίο)", "βάλε πινέζα (θέση)", "μετακίνησε", "σβήσε", "άλλαξε τιμές");
         toolBox.setPromptText("διάλεξε");
         toolBox.setOnAction(event -> stopMoving());
         mapView.setOnMouseClicked(event -> clickMap(event.getX(), event.getY()));
 
+        budgetField.setPrefColumnCount(7); // small, so that the messages fit next to it
         Button budgetButton = new Button("Αλλαγή");
         budgetButton.setOnAction(event -> changeBudget());
 
         HBox tools = new HBox(10);
         tools.setPadding(new Insets(10));
         tools.setAlignment(Pos.CENTER_LEFT);
-        tools.getChildren().add(new Label("Ενέργεια:"));
-        tools.getChildren().add(toolBox);
-        tools.getChildren().add(new Label("Νέος προϋπολογισμός:"));
-        tools.getChildren().add(budgetField);
-        tools.getChildren().add(budgetButton);
-        tools.getChildren().add(toolLabel);
+        tools.getChildren().addAll(new Label("Ενέργεια:"), toolBox,
+                new Label("Νέος προϋπολογισμός:"), budgetField, budgetButton, toolLabel);
 
         BorderPane editor = new BorderPane();
         editor.setTop(tools);
@@ -352,18 +339,18 @@ public class MainWindow extends BorderPane {
         }
 
         // the same texts as in createEditor
-        if (tool.equals("νέο φορτίο")) {
+        if (tool.equals("βάλε σπίτι (φορτίο)")) {
             addLoad(x, y);
-        } else if (tool.equals("νέα θέση")) {
+        } else if (tool.equals("βάλε πινέζα (θέση)")) {
             addSite(x, y);
-        } else if (tool.equals("μετακίνηση")) {
+        } else if (tool.equals("μετακίνησε")) {
             move(x, y);
-        } else if (tool.equals("διαγραφή")) {
+        } else if (tool.equals("σβήσε")) {
             delete(x, y);
-        } else if (tool.equals("παράμετροι")) {
+        } else if (tool.equals("άλλαξε τιμές")) {
             editParameters(x, y);
         } else {
-            paint(x, y, tool.charAt(0)); // "~ θάλασσα" -> '~'
+            paint(x, y, tool.charAt(8)); // the symbol comes right after "έδαφος: "
         }
         mapView.setIsland(island); // show the change
     }
@@ -371,7 +358,7 @@ public class MainWindow extends BorderPane {
     private void paint(int x, int y, char symbol) {
         Unit unit = island.getUnitAt(x, y);
         Site site = island.getSiteAt(x, y);
-        // what is already in the cell must still be in a right place
+        // if there is something in the cell, the new terrain must be ok for it
         if (unit instanceof Load && symbol != IslandMap.VILLAGE) {
             toolLabel.setText("Εδώ έχει φορτίο, που μένει μόνο σε οικισμό (H).");
             return;
@@ -422,14 +409,14 @@ public class MainWindow extends BorderPane {
             toolLabel.setText("Δεν υπάρχει κατηγορία φορτίου στα CSV.");
             return;
         }
-        // the user can change the category and the scale later, with "παράμετροι"
+        // the user can change the category and the scale later, with "άλλαξε τιμές"
         Load load = new Load(createId("v"), x, y, categories.get(0), 0.1);
         island.getUnits().add(load);
         hasChanges = true;
         toolLabel.setText("Μπήκε το " + load.getId() + ".");
     }
 
-    // the categories that a load can have: they exist in all the days and have no negative values
+    // The categories we can give to a load. They must be in all the days, without negative values
     private List<String> findCategories() {
         List<String> categories = new ArrayList<>();
         for (String category : island.getDays().get(0).getCategories()) {
@@ -462,17 +449,13 @@ public class MainWindow extends BorderPane {
             toolLabel.setText("Η θέση μπαίνει μόνο σε ξηρά (.) ή βουνό (^).");
             return;
         }
-        List<String> allowed = new ArrayList<>();
-        allowed.add("PV");
-        allowed.add("WIND");
-        allowed.add("BATTERY");
-        Site site = new Site(createId("s"), x, y, allowed);
+        Site site = new Site(createId("s"), x, y, List.of("PV", "WIND", "BATTERY")); // everything is allowed
         island.getSites().add(site);
         hasChanges = true;
         toolLabel.setText("Μπήκε το " + site.getId() + ".");
     }
 
-    // it needs two clicks: the first one picks something and the second one puts it down
+    // needs two clicks: the first one takes something, the second one puts it down
     private void move(int x, int y) {
         if (movingUnit == null && movingSite == null) {
             movingUnit = island.getUnitAt(x, y);
@@ -570,13 +553,7 @@ public class MainWindow extends BorderPane {
         form.addRow(3, new Label("co2, εκπομπές (kg/kWh):"), co2Field);
         form.addRow(4, new Label("start, κόστος εκκίνησης (€):"), startField);
 
-        Alert window = new Alert(Alert.AlertType.CONFIRMATION);
-        window.setTitle("Παράμετροι του " + diesel.getId());
-        window.setHeaderText(null);
-        window.setGraphic(null); // no icon
-        window.getDialogPane().setContent(form);
-        window.showAndWait();
-        if (window.getResult() != ButtonType.OK) {
+        if (!showForm("Παράμετροι του " + diesel.getId(), form)) {
             return;
         }
 
@@ -585,7 +562,7 @@ public class MainWindow extends BorderPane {
             newDiesel = new Diesel(diesel.getId(), diesel.getX(), diesel.getY(), readNumber(pminField),
                     readNumber(pmaxField), readNumber(fuelField), readNumber(co2Field), readNumber(startField));
         } catch (NumberFormatException e) {
-            showErrors("Δεν άλλαξε τίποτα. Όλες οι τιμές πρέπει να είναι αριθμοί, π.χ. 0.75.", new ArrayList<>());
+            showMessage("Δεν άλλαξε τίποτα. Όλες οι τιμές πρέπει να είναι αριθμοί, π.χ. 0.75.");
             return;
         }
         replaceUnit(diesel, newDiesel);
@@ -603,13 +580,7 @@ public class MainWindow extends BorderPane {
         form.addRow(0, new Label("category, κατηγορία:"), categoryBox);
         form.addRow(1, new Label("scale, κλίμακα:"), scaleField);
 
-        Alert window = new Alert(Alert.AlertType.CONFIRMATION);
-        window.setTitle("Παράμετροι του " + load.getId());
-        window.setHeaderText(null);
-        window.setGraphic(null); // no icon
-        window.getDialogPane().setContent(form);
-        window.showAndWait();
-        if (window.getResult() != ButtonType.OK) {
+        if (!showForm("Παράμετροι του " + load.getId(), form)) {
             return;
         }
 
@@ -617,13 +588,13 @@ public class MainWindow extends BorderPane {
         try {
             newLoad = new Load(load.getId(), load.getX(), load.getY(), categoryBox.getValue(), readNumber(scaleField));
         } catch (NumberFormatException e) {
-            showErrors("Δεν άλλαξε τίποτα. Η κλίμακα πρέπει να είναι αριθμός, π.χ. 0.75.", new ArrayList<>());
+            showMessage("Δεν άλλαξε τίποτα. Η κλίμακα πρέπει να είναι αριθμός, π.χ. 0.75.");
             return;
         }
         replaceUnit(load, newLoad);
     }
 
-    // puts the new unit in the place of the old one, but only if the island is still correct
+    // swaps the old unit with the new one, but only if the island is still correct
     private void replaceUnit(Unit oldUnit, Unit newUnit) {
         int position = island.getUnits().indexOf(oldUnit);
         island.getUnits().set(position, newUnit);
@@ -631,7 +602,7 @@ public class MainWindow extends BorderPane {
         Validator validator = new Validator();
         List<ValidationError> errors = validator.checkIsland(island);
         if (!errors.isEmpty()) {
-            island.getUnits().set(position, oldUnit); // undo
+            island.getUnits().set(position, oldUnit); // put the old one back
             showErrors("Δεν άλλαξε τίποτα.", errors);
             return;
         }
@@ -646,19 +617,9 @@ public class MainWindow extends BorderPane {
         windBox.setSelected(site.getAllowed().contains("WIND"));
         batteryBox.setSelected(site.getAllowed().contains("BATTERY"));
 
-        VBox form = new VBox(10);
-        form.getChildren().add(new Label("Τι επιτρέπεται να χτιστεί εδώ:"));
-        form.getChildren().add(solarBox);
-        form.getChildren().add(windBox);
-        form.getChildren().add(batteryBox);
+        VBox form = new VBox(10, new Label("Τι επιτρέπεται να χτιστεί εδώ:"), solarBox, windBox, batteryBox);
 
-        Alert window = new Alert(Alert.AlertType.CONFIRMATION);
-        window.setTitle("Παράμετροι του " + site.getId());
-        window.setHeaderText(null);
-        window.setGraphic(null); // no icon
-        window.getDialogPane().setContent(form);
-        window.showAndWait();
-        if (window.getResult() != ButtonType.OK) {
+        if (!showForm("Παράμετροι του " + site.getId(), form)) {
             return;
         }
 
@@ -673,14 +634,14 @@ public class MainWindow extends BorderPane {
             allowed.add("BATTERY");
         }
         if (allowed.isEmpty()) {
-            showErrors("Δεν άλλαξε τίποτα. Πρέπει να επιτρέπεται τουλάχιστον ένα.", new ArrayList<>());
+            showMessage("Δεν άλλαξε τίποτα. Πρέπει να επιτρέπεται τουλάχιστον ένα.");
             return;
         }
         site.setAllowed(allowed);
         hasChanges = true;
     }
 
-    // throws NumberFormatException if the text is not a number
+    // careful: throws NumberFormatException if the text is not a number
     private double readNumber(TextField field) {
         // not Double.parseDouble, because it accepts texts like "NaN" and "5d"
         double value = new BigDecimal(field.getText().trim()).doubleValue();
@@ -693,18 +654,12 @@ public class MainWindow extends BorderPane {
     private void changeBudget() {
         double budget;
         try {
-            // not Double.parseDouble, because it accepts texts like "NaN" and "5d"
-            budget = new BigDecimal(budgetField.getText().trim()).doubleValue();
+            budget = readNumber(budgetField);
         } catch (NumberFormatException e) {
             budget = -1; // not a number, so show the message below
         }
-
-        if (budget < 0 || Double.isInfinite(budget)) {
-            Alert alert = new Alert(Alert.AlertType.ERROR, "Ο προϋπολογισμός πρέπει να είναι αριθμός από 0 και πάνω, π.χ. 900000.");
-            alert.setTitle("Σφάλμα");
-            alert.setHeaderText(null);
-            alert.setGraphic(null); // no icon
-            alert.showAndWait();
+        if (budget < 0) {
+            showMessage("Ο προϋπολογισμός πρέπει να είναι αριθμός από 0 και πάνω, π.χ. 900000.");
             return;
         }
         island.setBudget(budget);

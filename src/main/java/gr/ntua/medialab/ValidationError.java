@@ -12,18 +12,6 @@ public class ValidationError {
         this.message = message;
     }
 
-    public String getFile() {
-        return file;
-    }
-
-    public String getElement() {
-        return element;
-    }
-
-    public String getMessage() {
-        return message;
-    }
-
     // the line we show to the user
     @Override
     public String toString() {

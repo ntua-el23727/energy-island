@@ -14,7 +14,7 @@ public class Validator {
 
     private List<ValidationError> errors;
     private List<String> usedIds;
-    private Map<String, String> usedCells; // e.g. "3,5" -> the id of what is there
+    private Map<String, String> usedCells; // e.g. "(3, 5)" -> the id of what is there
 
     // gives back an empty list if everything is fine
     public List<ValidationError> checkIsland(Island island) {

@@ -62,7 +62,7 @@ public class Island {
         return days;
     }
 
-    // null if there is no diesel (the user can delete it in the editor)
+    // null if there is no diesel, but then the Validator does not accept the island
     public Diesel getDiesel() {
         for (Unit unit : units) {
             if (unit instanceof Diesel) {

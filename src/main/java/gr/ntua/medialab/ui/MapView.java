@@ -3,6 +3,7 @@ package gr.ntua.medialab.ui;
 import gr.ntua.medialab.Diesel;
 import gr.ntua.medialab.Island;
 import gr.ntua.medialab.IslandMap;
+import gr.ntua.medialab.Load;
 import gr.ntua.medialab.Site;
 import gr.ntua.medialab.Unit;
 import javafx.geometry.Pos;
@@ -41,38 +42,29 @@ public class MapView extends GridPane {
     }
 
     private Label createBox(Island island, int x, int y) {
-        for (Unit unit : island.getUnits()) {
-            if (unit.getX() == x && unit.getY() == y) {
-                if (unit instanceof Diesel) {
-                    ImageView iconView = new ImageView(dieselIcon);
-                    iconView.setFitWidth(ICON_SIZE);
-                    iconView.setFitHeight(ICON_SIZE);
-                    Label box = new Label(unit.getId(), iconView);
-                    box.setContentDisplay(ContentDisplay.TOP); // the icon goes above the id
-                    box.setGraphicTextGap(0);
-                    return box;
-                } else {
-                    ImageView iconView = new ImageView(loadIcon);
-                    iconView.setFitWidth(ICON_SIZE);
-                    iconView.setFitHeight(ICON_SIZE);
-                    Label box = new Label(unit.getId(), iconView);
-                    box.setContentDisplay(ContentDisplay.TOP);
-                    box.setGraphicTextGap(0);
-                    return box;
-                }
-            }
+        Unit unit = island.getUnitAt(x, y);
+        Site site = island.getSiteAt(x, y);
+        String id;
+        Image icon;
+        if (unit instanceof Diesel) {
+            id = unit.getId();
+            icon = dieselIcon;
+        } else if (unit instanceof Load) {
+            id = unit.getId();
+            icon = loadIcon;
+        } else if (site != null) {
+            id = site.getId();
+            icon = siteIcon;
+        } else {
+            return new Label(String.valueOf(island.getMap().getTerrain(x, y))); // nothing here, only the symbol
         }
-        for (Site site : island.getSites()) {
-            if (site.getX() == x && site.getY() == y) {
-                ImageView iconView = new ImageView(siteIcon);
-                iconView.setFitWidth(ICON_SIZE);
-                iconView.setFitHeight(ICON_SIZE);
-                Label box = new Label(site.getId(), iconView);
-                box.setContentDisplay(ContentDisplay.TOP);
-                box.setGraphicTextGap(0);
-                return box;
-            }
-        }
-        return new Label(String.valueOf(island.getMap().getTerrain(x, y)));
+
+        ImageView iconView = new ImageView(icon);
+        iconView.setFitWidth(ICON_SIZE);
+        iconView.setFitHeight(ICON_SIZE);
+        Label box = new Label(id, iconView);
+        box.setContentDisplay(ContentDisplay.TOP); // the icon goes above the id
+        box.setGraphicTextGap(0);
+        return box;
     }
 }
