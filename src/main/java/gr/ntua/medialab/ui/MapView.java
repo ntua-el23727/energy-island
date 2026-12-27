@@ -14,7 +14,7 @@ import javafx.scene.layout.GridPane;
 
 // The map: one box for each cell, with its symbol or the icon and the id of what is there
 public class MapView extends GridPane {
-    private static final int CELL_SIZE = 40; // pixels
+    public static final int CELL_SIZE = 40; // pixels
     private static final int ICON_SIZE = 20; // pixels
 
     private final Image dieselIcon = new Image("file:src/main/resources/medialab/icons/diesel.png");

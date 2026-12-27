@@ -7,17 +7,20 @@ import gr.ntua.medialab.ValidationError;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
+import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
 
@@ -32,6 +35,9 @@ public class MainWindow extends BorderPane {
     private final MapView mapView;
 
     private final ComboBox<String> scenarioBox = new ComboBox<>(); // the dropdown with the scenarios
+
+    private final ComboBox<String> terrainBox = new ComboBox<>(); // what we paint on the map
+    private final TextField budgetField = new TextField();
 
     private final Label nameLabel = new Label();
     private final Label budgetLabel = new Label();
@@ -151,9 +157,63 @@ public class MainWindow extends BorderPane {
 
     // first tab: change the island and choose the plan
     private BorderPane createEditor() {
+        terrainBox.getItems().addAll("~ θάλασσα", ". ξηρά", "^ βουνό", "H οικισμός");
+        terrainBox.setPromptText("διάλεξε");
+        mapView.setOnMouseClicked(event -> paintCell(event.getX(), event.getY()));
+
+        Button budgetButton = new Button("Αλλαγή");
+        budgetButton.setOnAction(event -> changeBudget());
+
+        HBox tools = new HBox(10);
+        tools.setPadding(new Insets(10));
+        tools.setAlignment(Pos.CENTER_LEFT);
+        tools.getChildren().add(new Label("Έδαφος:"));
+        tools.getChildren().add(terrainBox);
+        tools.getChildren().add(new Label("Νέος προϋπολογισμός:"));
+        tools.getChildren().add(budgetField);
+        tools.getChildren().add(budgetButton);
+
         BorderPane editor = new BorderPane();
+        editor.setTop(tools);
         editor.setCenter(new ScrollPane(mapView)); // a big map may not fit in the window
         return editor;
+    }
+
+    // mouseX and mouseY are pixels, we need to find the cell
+    private void paintCell(double mouseX, double mouseY) {
+        if (terrainBox.getValue() == null) { // nothing is chosen yet
+            return;
+        }
+        int x = (int) (mouseX / MapView.CELL_SIZE);
+        int y = (int) (mouseY / MapView.CELL_SIZE);
+        if (!island.getMap().isInside(x, y)) {
+            return;
+        }
+        char symbol = terrainBox.getValue().charAt(0); // "~ θάλασσα" -> '~'
+        island.getMap().setTerrain(x, y, symbol);
+        mapView.setIsland(island); // show the change
+    }
+
+    private void changeBudget() {
+        double budget;
+        try {
+            // not Double.parseDouble, because it accepts texts like "NaN" and "5d"
+            budget = new BigDecimal(budgetField.getText().trim()).doubleValue();
+        } catch (NumberFormatException e) {
+            budget = -1; // not a number, so show the message below
+        }
+
+        if (budget < 0 || Double.isInfinite(budget)) {
+            Alert alert = new Alert(Alert.AlertType.ERROR, "Ο προϋπολογισμός πρέπει να είναι αριθμός από 0 και πάνω, π.χ. 900000.");
+            alert.setTitle("Σφάλμα");
+            alert.setHeaderText(null);
+            alert.setGraphic(null); // no icon
+            alert.showAndWait();
+            return;
+        }
+        island.setBudget(budget);
+        budgetField.clear();
+        updateSummary();
     }
 
     // second tab: watch one day, hour by hour
