@@ -1,10 +1,8 @@
 package gr.ntua.medialab.ui;
 
-import gr.ntua.medialab.Day;
 import gr.ntua.medialab.Diesel;
 import gr.ntua.medialab.FileHandler;
 import gr.ntua.medialab.Island;
-import gr.ntua.medialab.IslandMap;
 import gr.ntua.medialab.Load;
 import gr.ntua.medialab.Plan;
 import gr.ntua.medialab.Site;
@@ -48,7 +46,8 @@ public class MainWindow extends BorderPane {
     // the island and the plan we work on now, all the tabs use the same ones
     private Island island;
     private Plan plan;
-    private boolean hasChanges = false; // did the user change something after the last save?
+    private boolean hasChanges = false; // did the island change after the last save?
+    private boolean hasPlanChanges = false; // the same for the plan
 
     private final MapView mapView;
     private final ComboBox<String> scenarioBox = new ComboBox<>(); // the dropdown with the scenarios
@@ -83,6 +82,8 @@ public class MainWindow extends BorderPane {
         updateSummary();
     }
 
+    // ----- 1. The menu -----
+
     private MenuBar createMenu() {
         MenuItem newItem = new MenuItem("Δημιουργία σεναρίου");
         newItem.setOnAction(event -> createScenario());
@@ -91,8 +92,13 @@ public class MainWindow extends BorderPane {
         MenuItem saveItem = new MenuItem("Αποθήκευση σεναρίου");
         saveItem.setOnAction(event -> saveScenario());
 
+        MenuItem loadPlanItem = new MenuItem("Φόρτωση σχεδίου");
+        loadPlanItem.setOnAction(event -> loadPlan());
+        MenuItem savePlanItem = new MenuItem("Αποθήκευση σχεδίου");
+        savePlanItem.setOnAction(event -> savePlan());
+
         Menu fileMenu = new Menu("Αρχείο");
-        fileMenu.getItems().addAll(newItem, loadItem, saveItem);
+        fileMenu.getItems().addAll(newItem, loadItem, saveItem, loadPlanItem, savePlanItem);
         return new MenuBar(fileMenu);
     }
 
@@ -153,6 +159,7 @@ public class MainWindow extends BorderPane {
             return;
         }
         hasChanges = false; // we already asked above, or else loadScenario asks again
+        hasPlanChanges = false;
         loadScenario(name);
         fillScenarioBox();
     }
@@ -168,6 +175,30 @@ public class MainWindow extends BorderPane {
         return !name.isEmpty();
     }
 
+    private void loadScenario(String id) {
+        // this also runs when we fill the list ourselves, then there is nothing to load
+        if (id == null || id.equals(island.getId())) {
+            return;
+        }
+        if (!canLoseChanges()) {
+            scenarioBox.setValue(island.getId());
+            return;
+        }
+        Island newIsland = fileHandler.loadScenario(id);
+        if (newIsland == null) {
+            showErrors("Το σενάριο «" + id + "» δεν φορτώθηκε.", fileHandler.getErrors());
+            scenarioBox.setValue(island.getId()); // the old island stays open
+            return;
+        }
+        island = newIsland;
+        plan = new Plan(); // the old plan was for the other island
+        hasChanges = false;
+        hasPlanChanges = false;
+        stopMoving();
+        updateSummary();
+        mapView.show(island, plan);
+    }
+
     private void saveScenario() {
         if (!fileHandler.saveIsland(island)) {
             showErrors("Το σενάριο δεν αποθηκεύτηκε.", fileHandler.getErrors());
@@ -177,18 +208,88 @@ public class MainWindow extends BorderPane {
         toolLabel.setText("Το σενάριο αποθηκεύτηκε.");
     }
 
+    private void loadPlan() {
+        toolLabel.setText(""); // remove the old message
+        if (hasPlanChanges && !showQuestion("Το σχέδιο δεν αποθηκεύτηκε. Να συνεχίσω και να χαθεί;")) {
+            return;
+        }
+        ComboBox<String> planBox = new ComboBox<>();
+        planBox.getItems().addAll(fileHandler.listPlans());
+        if (planBox.getItems().isEmpty()) {
+            showMessage("Δεν υπάρχει κανένα αποθηκευμένο σχέδιο.");
+            return;
+        }
+        planBox.setValue(planBox.getItems().get(0));
+        if (!showForm("Φόρτωση σχεδίου", new HBox(10, new Label("Ποιο:"), planBox))) {
+            return;
+        }
+
+        Plan newPlan = fileHandler.loadPlan(planBox.getValue(), island);
+        if (newPlan == null) {
+            showErrors("Το σχέδιο δεν φορτώθηκε.", fileHandler.getErrors());
+            return; // the old plan stays
+        }
+        plan = newPlan;
+        hasPlanChanges = false;
+        updateSummary();
+        mapView.show(island, plan);
+        toolLabel.setText("Το σχέδιο φορτώθηκε.");
+    }
+
+    private void savePlan() {
+        TextField nameField = new TextField();
+        if (!showForm("Αποθήκευση σχεδίου", new HBox(10, new Label("Όνομα:"), nameField))) {
+            return;
+        }
+        String name = nameField.getText().trim();
+        if (!isCorrectName(name)) {
+            showMessage("Το όνομα πρέπει να έχει μόνο γράμματα, αριθμούς, κενά, - και _.");
+            return;
+        }
+        if (fileHandler.planExists(name) && !showQuestion("Υπάρχει ήδη σχέδιο «" + name + "». Να γραφτεί από πάνω;")) {
+            return;
+        }
+        if (!fileHandler.savePlan(name, plan, island)) {
+            showErrors("Το σχέδιο δεν αποθηκεύτηκε.", fileHandler.getErrors());
+            return;
+        }
+        hasPlanChanges = false;
+        toolLabel.setText("Το σχέδιο αποθηκεύτηκε.");
+    }
+
     // Asks the user if there are unsaved changes. App also calls it when we press the X
     public boolean canLoseChanges() {
-        if (!hasChanges) {
+        if (!hasChanges && !hasPlanChanges) {
             return true;
         }
-        Alert question = new Alert(Alert.AlertType.CONFIRMATION,
-                "Υπάρχουν αλλαγές που δεν αποθηκεύτηκαν. Να συνεχίσω και να χαθούν;", ButtonType.YES, ButtonType.NO);
-        question.setTitle("Αλλαγές");
-        question.setHeaderText(null);
-        question.setGraphic(null); // no icon
-        question.showAndWait();
-        return question.getResult() == ButtonType.YES;
+        String text = "Δεν αποθηκεύτηκαν:";
+        if (hasChanges) {
+            text = text + "\n- οι αλλαγές στο νησί";
+        }
+        if (hasPlanChanges) {
+            text = text + "\n- το σχέδιο";
+        }
+        return showQuestion(text + "\n\nΝα συνεχίσω και να χαθούν;");
+    }
+
+    // ----- 2. The summary on the left -----
+
+    private VBox createSummary() {
+        nameLabel.setStyle("-fx-font-size: 20px; -fx-font-weight: bold;");
+        nameLabel.setWrapText(true);
+
+        Label helpLabel = new Label("Οδηγίες:\n"
+                + "1. Διάλεξε σενάριο από τη λίστα πάνω.\n"
+                + "2. Διάλεξε ενέργεια και πάτα ένα κουτί στον χάρτη.\n"
+                + "3. Για μετακίνηση πάτα πρώτα τι θα πάει και μετά πού.");
+        helpLabel.setWrapText(true);
+        helpLabel.setMinHeight(Region.USE_PREF_SIZE); // or else the text is cut in a small window
+
+        VBox summary = new VBox(10); // 10 pixels between the lines
+        summary.setPadding(new Insets(15));
+        summary.getChildren().addAll(createLoadBox(), nameLabel, budgetLabel, investmentLabel,
+                costLabel, renewableLabel, acceptableLabel, helpLabel);
+        return summary;
     }
 
     private HBox createLoadBox() {
@@ -210,58 +311,6 @@ public class MainWindow extends BorderPane {
         scenarioBox.setValue(island.getId());
     }
 
-    private void loadScenario(String id) {
-        // this also runs when we fill the list ourselves, then there is nothing to load
-        if (id == null || id.equals(island.getId())) {
-            return;
-        }
-        if (!canLoseChanges()) {
-            scenarioBox.setValue(island.getId());
-            return;
-        }
-        Island newIsland = fileHandler.loadScenario(id);
-        if (newIsland == null) {
-            showErrors("Το σενάριο «" + id + "» δεν φορτώθηκε.", fileHandler.getErrors());
-            scenarioBox.setValue(island.getId()); // the old island stays open
-            return;
-        }
-        island = newIsland;
-        plan = new Plan(); // the old plan was for the other island
-        hasChanges = false;
-        stopMoving();
-        updateSummary();
-        mapView.show(island, plan);
-    }
-
-    // all the errors together, one in each line
-    private void showErrors(String title, List<ValidationError> errors) {
-        String text = title + "\n";
-        for (ValidationError error : errors) {
-            text = text + "\n" + error;
-        }
-        showMessage(text);
-    }
-
-    private void showMessage(String text) {
-        Alert alert = new Alert(Alert.AlertType.ERROR, text);
-        alert.setTitle("Σφάλμα");
-        alert.setHeaderText(null);
-        alert.setGraphic(null); // no icon
-        alert.getDialogPane().setMinHeight(Region.USE_PREF_SIZE); // or else a long message is cut
-        alert.showAndWait();
-    }
-
-    // a small window with our own fields, gives back true if the user pressed OK
-    private boolean showForm(String title, Pane form) {
-        Alert window = new Alert(Alert.AlertType.CONFIRMATION);
-        window.setTitle(title);
-        window.setHeaderText(null);
-        window.setGraphic(null); // no icon
-        window.getDialogPane().setContent(form);
-        window.showAndWait();
-        return window.getResult() == ButtonType.OK;
-    }
-
     // call this every time the island or the plan changes
     private void updateSummary() {
         nameLabel.setText(island.getName());
@@ -274,23 +323,12 @@ public class MainWindow extends BorderPane {
         acceptableLabel.setText("Αποδεκτό σχέδιο: –");
     }
 
-    private VBox createSummary() {
-        nameLabel.setStyle("-fx-font-size: 20px; -fx-font-weight: bold;");
-        nameLabel.setWrapText(true);
-
-        Label helpLabel = new Label("Οδηγίες:\n"
-                + "1. Διάλεξε σενάριο από τη λίστα πάνω.\n"
-                + "2. Διάλεξε ενέργεια και πάτα ένα κουτί στον χάρτη.\n"
-                + "3. Για μετακίνηση πάτα πρώτα τι θα πάει και μετά πού.");
-        helpLabel.setWrapText(true);
-        helpLabel.setMinHeight(Region.USE_PREF_SIZE); // or else the text is cut in a small window
-
-        VBox summary = new VBox(10); // 10 pixels between the lines
-        summary.setPadding(new Insets(15));
-        summary.getChildren().addAll(createLoadBox(), nameLabel, budgetLabel, investmentLabel,
-                costLabel, renewableLabel, acceptableLabel, helpLabel);
-        return summary;
+    // Locale.US because Greek Windows would write a comma for the decimals
+    private String formatEuro(double amount) {
+        return String.format(Locale.US, "%.0f €", amount);
     }
+
+    // ----- 3. The tabs and the editor -----
 
     private TabPane createTabs() {
         Tab editorTab = new Tab("Επεξεργασία", createEditor());
@@ -305,8 +343,8 @@ public class MainWindow extends BorderPane {
     // first tab: change the island and choose the plan
     private BorderPane createEditor() {
         toolBox.getItems().addAll("έδαφος: ~ θάλασσα", "έδαφος: . ξηρά", "έδαφος: ^ βουνό", "έδαφος: H οικισμός",
-                "βάλε σπίτι (φορτίο)", "βάλε πινέζα (θέση)", "μετακίνησε", "σβήσε", "άλλαξε τιμές",
-                "χτίσε σε πινέζα");
+                "βάλε σπίτι (LOAD)", "βάλε πινέζα (sites)", "μετακίνησε", "διαγραφή", "άλλαξε τιμές",
+                "χτίσε σε πινέζα (sites)");
         toolBox.setPromptText("διάλεξε");
         toolBox.setOnAction(event -> stopMoving());
         mapView.setOnMouseClicked(event -> clickMap(event.getX(), event.getY()));
@@ -340,17 +378,17 @@ public class MainWindow extends BorderPane {
         }
 
         // the same texts as in createEditor
-        if (tool.equals("βάλε σπίτι (φορτίο)")) {
+        if (tool.equals("βάλε σπίτι (LOAD)")) {
             addLoad(x, y);
-        } else if (tool.equals("βάλε πινέζα (θέση)")) {
+        } else if (tool.equals("βάλε πινέζα (sites)")) {
             addSite(x, y);
         } else if (tool.equals("μετακίνησε")) {
             move(x, y);
-        } else if (tool.equals("σβήσε")) {
+        } else if (tool.equals("διαγραφή")) {
             delete(x, y);
         } else if (tool.equals("άλλαξε τιμές")) {
             editParameters(x, y);
-        } else if (tool.equals("χτίσε σε πινέζα")) {
+        } else if (tool.equals("χτίσε σε πινέζα (sites)")) {
             build(x, y);
         } else {
             paint(x, y, tool.charAt(8)); // the symbol comes right after "έδαφος: "
@@ -358,27 +396,57 @@ public class MainWindow extends BorderPane {
         mapView.show(island, plan); // show the change
     }
 
-    private void paint(int x, int y, char symbol) {
-        Unit unit = island.getUnitAt(x, y);
-        Site site = island.getSiteAt(x, y);
-        // if there is something in the cell, the new terrain must be ok for it
-        if (unit instanceof Load && symbol != IslandMap.VILLAGE) {
-            toolLabel.setText("Εδώ έχει φορτίο, που μένει μόνο σε οικισμό (H).");
-            return;
+    // All the changes work in the same way: change the island, check it with the rules of the loading,
+    // and if this gives back false put the old value back
+    private boolean isIslandCorrect() {
+        Validator validator = new Validator();
+        List<ValidationError> errors = validator.checkIsland(island);
+        if (!errors.isEmpty()) {
+            showErrors("Δεν άλλαξε τίποτα.", errors);
+            return false;
         }
-        if (unit instanceof Diesel || site != null) {
-            if (symbol != IslandMap.LAND && symbol != IslandMap.MOUNTAIN) {
-                toolLabel.setText("Ό,τι έχει εδώ μένει μόνο σε ξηρά (.) ή βουνό (^).");
-                return;
-            }
-        }
-        island.getMap().setTerrain(x, y, symbol);
-        hasChanges = true;
-        toolLabel.setText(""); // remove the old message
+        return true;
     }
 
-    private boolean isEmpty(int x, int y) {
-        return island.getUnitAt(x, y) == null && island.getSiteAt(x, y) == null;
+    private void paint(int x, int y, char symbol) {
+        toolLabel.setText(""); // remove the old message
+        char oldTerrain = island.getMap().getTerrain(x, y);
+        island.getMap().setTerrain(x, y, symbol);
+        if (!isIslandCorrect()) {
+            island.getMap().setTerrain(x, y, oldTerrain); // put the old one back
+            return;
+        }
+        hasChanges = true;
+    }
+
+    private void addLoad(int x, int y) {
+        toolLabel.setText(""); // remove the old message
+        List<String> categories = new ArrayList<>(island.getDays().get(0).getCategories());
+        if (categories.isEmpty()) {
+            showMessage("Δεν υπάρχει κατηγορία φορτίου στα CSV.");
+            return;
+        }
+        // the user can change the category and the scale later, with "άλλαξε τιμές"
+        Load load = new Load(createId("v"), x, y, categories.get(0), 0.1);
+        island.getUnits().add(load);
+        if (!isIslandCorrect()) {
+            island.getUnits().remove(load);
+            return;
+        }
+        hasChanges = true;
+        toolLabel.setText("Μπήκε το " + load.getId() + ".");
+    }
+
+    private void addSite(int x, int y) {
+        toolLabel.setText(""); // remove the old message
+        Site site = new Site(createId("s"), x, y, List.of("PV", "WIND", "BATTERY")); // everything is allowed
+        island.getSites().add(site);
+        if (!isIslandCorrect()) {
+            island.getSites().remove(site);
+            return;
+        }
+        hasChanges = true;
+        toolLabel.setText("Μπήκε το " + site.getId() + ".");
     }
 
     // the first free id, e.g. "s7" if there are s1 to s6
@@ -398,66 +466,6 @@ public class MainWindow extends BorderPane {
         return letter + number;
     }
 
-    private void addLoad(int x, int y) {
-        if (!isEmpty(x, y)) {
-            toolLabel.setText("Το κουτί δεν είναι άδειο.");
-            return;
-        }
-        if (island.getMap().getTerrain(x, y) != IslandMap.VILLAGE) {
-            toolLabel.setText("Το φορτίο μπαίνει μόνο σε οικισμό (H).");
-            return;
-        }
-        List<String> categories = findCategories();
-        if (categories.isEmpty()) {
-            toolLabel.setText("Δεν υπάρχει κατηγορία φορτίου στα CSV.");
-            return;
-        }
-        // the user can change the category and the scale later, with "άλλαξε τιμές"
-        Load load = new Load(createId("v"), x, y, categories.get(0), 0.1);
-        island.getUnits().add(load);
-        hasChanges = true;
-        toolLabel.setText("Μπήκε το " + load.getId() + ".");
-    }
-
-    // The categories we can give to a load. They must be in all the days, without negative values
-    private List<String> findCategories() {
-        List<String> categories = new ArrayList<>();
-        for (String category : island.getDays().get(0).getCategories()) {
-            boolean isCorrect = true;
-            for (Day day : island.getDays()) {
-                if (!day.getCategories().contains(category)) {
-                    isCorrect = false;
-                    break;
-                }
-                for (int hour = 0; hour < 24; hour++) {
-                    if (day.getDemand(category, hour) < 0) {
-                        isCorrect = false;
-                    }
-                }
-            }
-            if (isCorrect) {
-                categories.add(category);
-            }
-        }
-        return categories;
-    }
-
-    private void addSite(int x, int y) {
-        if (!isEmpty(x, y)) {
-            toolLabel.setText("Το κουτί δεν είναι άδειο.");
-            return;
-        }
-        char terrain = island.getMap().getTerrain(x, y);
-        if (terrain != IslandMap.LAND && terrain != IslandMap.MOUNTAIN) {
-            toolLabel.setText("Η θέση μπαίνει μόνο σε ξηρά (.) ή βουνό (^).");
-            return;
-        }
-        Site site = new Site(createId("s"), x, y, List.of("PV", "WIND", "BATTERY")); // everything is allowed
-        island.getSites().add(site);
-        hasChanges = true;
-        toolLabel.setText("Μπήκε το " + site.getId() + ".");
-    }
-
     // needs two clicks: the first one takes something, the second one puts it down
     private void move(int x, int y) {
         if (movingUnit == null && movingSite == null) {
@@ -472,26 +480,23 @@ public class MainWindow extends BorderPane {
             return;
         }
 
-        if (!isEmpty(x, y)) {
-            toolLabel.setText("Το κουτί δεν είναι άδειο.");
-            return;
-        }
-        char terrain = island.getMap().getTerrain(x, y);
-        if (movingUnit instanceof Load) {
-            if (terrain != IslandMap.VILLAGE) {
-                toolLabel.setText("Το φορτίο μπαίνει μόνο σε οικισμό (H).");
-                return;
-            }
-        } else if (terrain != IslandMap.LAND && terrain != IslandMap.MOUNTAIN) { // the diesel or a site
-            toolLabel.setText("Μπαίνει μόνο σε ξηρά (.) ή βουνό (^).");
-            return;
-        }
-
         if (movingUnit != null) {
+            int oldX = movingUnit.getX();
+            int oldY = movingUnit.getY();
             movingUnit.setPosition(x, y);
+            if (!isIslandCorrect()) {
+                movingUnit.setPosition(oldX, oldY);
+                return; // we are still moving it, the user can click somewhere else
+            }
         }
         if (movingSite != null) {
+            int oldX = movingSite.getX();
+            int oldY = movingSite.getY();
             movingSite.setPosition(x, y);
+            if (!isIslandCorrect()) {
+                movingSite.setPosition(oldX, oldY);
+                return;
+            }
         }
         hasChanges = true;
         stopMoving();
@@ -522,6 +527,7 @@ public class MainWindow extends BorderPane {
             toolLabel.setText("Σβήστηκε το " + site.getId() + ".");
             if (plan.getUnit(site.getId()) != null) {
                 toolLabel.setText("Σβήστηκε το " + site.getId() + " και ό,τι είχε πάνω του.");
+                hasPlanChanges = true;
             }
             plan.remove(site.getId()); // nothing can be built there any more
             updateSummary();
@@ -553,11 +559,11 @@ public class MainWindow extends BorderPane {
         GridPane form = new GridPane();
         form.setHgap(10);
         form.setVgap(10);
-        form.addRow(0, new Label("pmin, ελάχιστη ισχύς (kW):"), pminField);
-        form.addRow(1, new Label("pmax, μέγιστη ισχύς (kW):"), pmaxField);
-        form.addRow(2, new Label("fuel, κόστος καυσίμου (€/kWh):"), fuelField);
-        form.addRow(3, new Label("co2, εκπομπές (kg/kWh):"), co2Field);
-        form.addRow(4, new Label("start, κόστος εκκίνησης (€):"), startField);
+        form.addRow(0, new Label("pmin:"), pminField);
+        form.addRow(1, new Label("pmax:"), pmaxField);
+        form.addRow(2, new Label("fuel:"), fuelField);
+        form.addRow(3, new Label("co2:"), co2Field);
+        form.addRow(4, new Label("start:"), startField);
 
         if (!showForm("Παράμετροι του " + diesel.getId(), form)) {
             return;
@@ -576,15 +582,15 @@ public class MainWindow extends BorderPane {
 
     private void editLoad(Load load) {
         ComboBox<String> categoryBox = new ComboBox<>();
-        categoryBox.getItems().addAll(findCategories());
+        categoryBox.getItems().addAll(island.getDays().get(0).getCategories());
         categoryBox.setValue(load.getCategory());
         TextField scaleField = new TextField(String.valueOf(load.getScale()));
 
         GridPane form = new GridPane();
         form.setHgap(10);
         form.setVgap(10);
-        form.addRow(0, new Label("category, κατηγορία:"), categoryBox);
-        form.addRow(1, new Label("scale, κλίμακα:"), scaleField);
+        form.addRow(0, new Label("category:"), categoryBox);
+        form.addRow(1, new Label("scale:"), scaleField);
 
         if (!showForm("Παράμετροι του " + load.getId(), form)) {
             return;
@@ -594,7 +600,7 @@ public class MainWindow extends BorderPane {
         try {
             newLoad = new Load(load.getId(), load.getX(), load.getY(), categoryBox.getValue(), readNumber(scaleField));
         } catch (NumberFormatException e) {
-            showMessage("Δεν άλλαξε τίποτα. Η κλίμακα πρέπει να είναι αριθμός, π.χ. 0.75.");
+            showMessage("Δεν άλλαξε τίποτα. Το scale πρέπει να είναι αριθμός, π.χ. 0.75.");
             return;
         }
         replaceUnit(load, newLoad);
@@ -604,21 +610,17 @@ public class MainWindow extends BorderPane {
     private void replaceUnit(Unit oldUnit, Unit newUnit) {
         int position = island.getUnits().indexOf(oldUnit);
         island.getUnits().set(position, newUnit);
-
-        Validator validator = new Validator();
-        List<ValidationError> errors = validator.checkIsland(island);
-        if (!errors.isEmpty()) {
+        if (!isIslandCorrect()) {
             island.getUnits().set(position, oldUnit); // put the old one back
-            showErrors("Δεν άλλαξε τίποτα.", errors);
             return;
         }
         hasChanges = true;
     }
 
     private void editSite(Site site) {
-        CheckBox solarBox = new CheckBox("PV, φωτοβολταϊκό");
-        CheckBox windBox = new CheckBox("WIND, ανεμογεννήτρια");
-        CheckBox batteryBox = new CheckBox("BATTERY, μπαταρία");
+        CheckBox solarBox = new CheckBox("PV");
+        CheckBox windBox = new CheckBox("WIND");
+        CheckBox batteryBox = new CheckBox("BATTERY");
         solarBox.setSelected(site.getAllowed().contains("PV"));
         windBox.setSelected(site.getAllowed().contains("WIND"));
         batteryBox.setSelected(site.getAllowed().contains("BATTERY"));
@@ -649,6 +651,7 @@ public class MainWindow extends BorderPane {
         Unit built = plan.getUnit(site.getId());
         if (built != null && !allowed.contains(built.getType())) {
             plan.remove(site.getId());
+            hasPlanChanges = true;
             updateSummary();
             showMessage("Το " + built.getId() + " έφυγε από το " + site.getId() + ", γιατί δεν επιτρέπεται πια εκεί.");
         }
@@ -685,17 +688,8 @@ public class MainWindow extends BorderPane {
         } else {
             plan.build(site.getId(), chosen);
         }
+        hasPlanChanges = true;
         updateSummary();
-    }
-
-    // careful: throws NumberFormatException if the text is not a number
-    private double readNumber(TextField field) {
-        // not Double.parseDouble, because it accepts texts like "NaN" and "5d"
-        double value = new BigDecimal(field.getText().trim()).doubleValue();
-        if (Double.isInfinite(value)) { // e.g. 1e999
-            throw new NumberFormatException();
-        }
-        return value;
     }
 
     private void changeBudget() {
@@ -715,6 +709,59 @@ public class MainWindow extends BorderPane {
         updateSummary();
     }
 
+    // ----- 4. Pop-ups and forms -----
+
+    private void showMessage(String text) {
+        Alert alert = new Alert(Alert.AlertType.ERROR, text);
+        alert.setTitle("Σφάλμα");
+        alert.setHeaderText(null);
+        alert.setGraphic(null); // no icon
+        alert.getDialogPane().setMinHeight(Region.USE_PREF_SIZE); // or else a long message is cut
+        alert.showAndWait();
+    }
+
+    // all the errors together, one in each line
+    private void showErrors(String title, List<ValidationError> errors) {
+        String text = title + "\n";
+        for (ValidationError error : errors) {
+            text = text + "\n" + error;
+        }
+        showMessage(text);
+    }
+
+    // gives back true for Yes
+    private boolean showQuestion(String text) {
+        Alert question = new Alert(Alert.AlertType.CONFIRMATION, text, ButtonType.YES, ButtonType.NO);
+        question.setTitle("Ερώτηση");
+        question.setHeaderText(null);
+        question.setGraphic(null); // no icon
+        question.showAndWait();
+        return question.getResult() == ButtonType.YES;
+    }
+
+    // a small window with our own fields, gives back true if the user pressed OK
+    private boolean showForm(String title, Pane form) {
+        Alert window = new Alert(Alert.AlertType.CONFIRMATION);
+        window.setTitle(title);
+        window.setHeaderText(null);
+        window.setGraphic(null); // no icon
+        window.getDialogPane().setContent(form);
+        window.showAndWait();
+        return window.getResult() == ButtonType.OK;
+    }
+
+    // careful: throws NumberFormatException if the text is not a number
+    private double readNumber(TextField field) {
+        // not Double.parseDouble, because it accepts texts like "NaN" and "5d"
+        double value = new BigDecimal(field.getText().trim()).doubleValue();
+        if (Double.isInfinite(value)) { // e.g. 1e999
+            throw new NumberFormatException();
+        }
+        return value;
+    }
+
+    // ----- 5. The simulation and the optimizer tabs -----
+
     // second tab: watch one day, hour by hour
     private BorderPane createSimulation() {
         BorderPane simulation = new BorderPane();
@@ -727,10 +774,5 @@ public class MainWindow extends BorderPane {
         BorderPane optimizer = new BorderPane();
         optimizer.setCenter(new Label("Εδώ θα μπει η βελτιστοποίηση"));
         return optimizer;
-    }
-
-    // Locale.US because Greek Windows would write a comma for the decimals
-    private String formatEuro(double amount) {
-        return String.format(Locale.US, "%.0f €", amount);
     }
 }

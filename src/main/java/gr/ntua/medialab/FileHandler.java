@@ -20,9 +20,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-// Reads the scenario files and turns them into our objects, and saves the island
+// Reads the files and turns them into our objects, and saves the island and the plans
 public class FileHandler {
     private static final Path SCENARIOS = Path.of("src", "main", "resources", "medialab", "scenarios");
+    private static final Path PLANS = Path.of("src", "main", "resources", "medialab", "results", "plans");
 
     private static final String ISLAND_FILE = "island.json";
     private static final String CATALOG_FILE = "catalog.json";
@@ -40,6 +41,8 @@ public class FileHandler {
         return errors;
     }
 
+    // ----- 1. Lists for the menus -----
+
     // the names of all the scenario folders, in alphabetical order
     public List<String> listScenarios() {
         List<String> names = new ArrayList<>();
@@ -55,6 +58,28 @@ public class FileHandler {
         Collections.sort(names);
         return names;
     }
+
+    // the names of the saved plans of all the scenarios, in alphabetical order
+    public List<String> listPlans() {
+        List<String> names = new ArrayList<>();
+        File[] files = PLANS.toFile().listFiles();
+        if (files == null) { // nobody has saved a plan yet
+            return names;
+        }
+        for (File file : files) {
+            if (file.getName().endsWith(".json")) {
+                names.add(file.getName().replace(".json", ""));
+            }
+        }
+        Collections.sort(names);
+        return names;
+    }
+
+    public boolean planExists(String name) {
+        return Files.exists(PLANS.resolve(name + ".json"));
+    }
+
+    // ----- 2. Load a scenario -----
 
     // id is the name of the folder, e.g. "a".
     // Gives back null if there are mistakes in the files, then getErrors() has all of them
@@ -91,216 +116,6 @@ public class FileHandler {
             return null;
         }
         return island;
-    }
-
-    // Writes only island.json, because the app never changes the catalog and the days.
-    // Gives back false if it can't, then getErrors() says why
-    public boolean saveIsland(Island island) {
-        errors = new ArrayList<>();
-        IslandMap map = island.getMap();
-
-        ObjectNode root = mapper.createObjectNode();
-        root.put("name", island.getName());
-        root.put("width", map.getWidth());
-        root.put("height", map.getHeight());
-        root.put("budget", island.getBudget());
-        writeMap(root.putArray("map"), map);
-        writeUnits(root.putArray("units"), island.getUnits());
-        writeSites(root.putArray("sites"), island.getSites());
-
-        // one row of the map in each line, so that we can still see the map when we open the file
-        DefaultPrettyPrinter printer = new DefaultPrettyPrinter();
-        printer.indentArraysWith(DefaultIndenter.SYSTEM_LINEFEED_INSTANCE);
-        try {
-            String text = mapper.writer(printer).writeValueAsString(root);
-            Files.writeString(SCENARIOS.resolve(island.getId()).resolve(ISLAND_FILE), text); // always in UTF-8
-            return true;
-        } catch (IOException e) {
-            addError(ISLAND_FILE, "", "Το αρχείο δεν γράφεται.");
-            return false;
-        }
-    }
-
-    // Makes a new scenario with an empty island. The catalog and the days are copied from the scenario sourceId.
-    // Gives back false if it can't, then getErrors() says why
-    public boolean createScenario(String name, int width, int height, double budget, String sourceId) {
-        Island source = loadScenario(sourceId);
-        if (source == null) { // we don't copy from a scenario with mistakes
-            return false;
-        }
-        Path oldFolder = SCENARIOS.resolve(sourceId);
-        Path newFolder = SCENARIOS.resolve(name);
-        if (Files.exists(newFolder)) {
-            addError(name, "", "Υπάρχει ήδη σενάριο με αυτό το όνομα.");
-            return false;
-        }
-
-        try {
-            Files.createDirectories(newFolder.resolve("days"));
-            Files.copy(oldFolder.resolve(CATALOG_FILE), newFolder.resolve(CATALOG_FILE));
-            Files.copy(oldFolder.resolve(WEIGHTS_FILE), newFolder.resolve(WEIGHTS_FILE));
-            for (Day day : source.getDays()) {
-                String dayFile = "days/" + day.getFileName();
-                Files.copy(oldFolder.resolve(dayFile), newFolder.resolve(dayFile));
-            }
-        } catch (IOException e) {
-            addError(name, "", "Ο φάκελος δεν γράφεται.");
-            return false;
-        }
-
-        List<String> rows = new ArrayList<>();
-        for (int y = 0; y < height; y++) {
-            rows.add(".".repeat(width)); // all land, the user paints the rest
-        }
-        // every island needs a diesel, so we start with the same one in the corner
-        Diesel old = source.getDiesel();
-        List<Unit> units = new ArrayList<>();
-        units.add(new Diesel("d1", 0, 0, old.getPmin(), old.getPmax(), old.getFuel(), old.getCo2(), old.getStart()));
-
-        Island island = new Island(name, name, budget, new IslandMap(rows), units,
-                new ArrayList<>(), source.getCatalog(), source.getDays());
-        return saveIsland(island);
-    }
-
-    private void writeMap(ArrayNode rows, IslandMap map) {
-        for (int y = 0; y < map.getHeight(); y++) {
-            String row = "";
-            for (int x = 0; x < map.getWidth(); x++) {
-                row = row + map.getTerrain(x, y);
-            }
-            rows.add(row);
-        }
-    }
-
-    private void writeUnits(ArrayNode unitNodes, List<Unit> units) {
-        for (Unit unit : units) {
-            ObjectNode node = unitNodes.addObject();
-            node.put("id", unit.getId());
-            node.put("type", unit.getType());
-            node.put("x", unit.getX());
-            node.put("y", unit.getY());
-            if (unit instanceof Diesel) {
-                Diesel diesel = (Diesel) unit;
-                node.put("pmin", diesel.getPmin());
-                node.put("pmax", diesel.getPmax());
-                node.put("fuel", diesel.getFuel());
-                node.put("co2", diesel.getCo2());
-                node.put("start", diesel.getStart());
-            } else if (unit instanceof Load) {
-                Load load = (Load) unit;
-                node.put("category", load.getCategory());
-                node.put("scale", load.getScale());
-            }
-        }
-    }
-
-    // same order as in the list, because the batteries are used in this order
-    private void writeSites(ArrayNode siteNodes, List<Site> sites) {
-        for (Site site : sites) {
-            ObjectNode node = siteNodes.addObject();
-            node.put("id", site.getId());
-            node.put("x", site.getX());
-            node.put("y", site.getY());
-            ArrayNode allowed = node.putArray("allowed");
-            for (String type : site.getAllowed()) {
-                allowed.add(type);
-            }
-        }
-    }
-
-    // reads a whole JSON file, gives back null if it can't
-    private JsonNode readJson(Path folder, String fileName) {
-        File file = folder.resolve(fileName).toFile();
-        if (!file.exists()) {
-            addError(fileName, "", "Το αρχείο λείπει.");
-            return null;
-        }
-        try {
-            JsonNode root = mapper.readTree(file);
-            if (!root.isObject()) { // e.g. an empty file
-                addError(fileName, "", "Το αρχείο πρέπει να περιέχει ένα αντικείμενο JSON { }.");
-                return null;
-            }
-            return root;
-        } catch (JsonProcessingException e) {
-            int line = e.getLocation().getLineNr();
-            addError(fileName, "", "Το JSON δεν είναι σωστό, κοντά στη γραμμή " + line + ".");
-            return null;
-        } catch (IOException e) {
-            addError(fileName, "", "Το αρχείο δεν διαβάζεται.");
-            return null;
-        }
-    }
-
-    private void addError(String file, String element, String message) {
-        errors.add(new ValidationError(file, element, message));
-    }
-
-    // The next four read one field. If it's missing or has the wrong type they add an error
-    // and give back an empty value, so that we go on and find the other mistakes too.
-
-    private String readText(String file, String element, JsonNode node, String field) {
-        JsonNode value = node.get(field);
-        if (value == null) {
-            addError(file, element, "Λείπει το πεδίο «" + field + "».");
-            return null;
-        }
-        if (!value.isTextual()) {
-            addError(file, element, "Το πεδίο «" + field + "» πρέπει να είναι κείμενο.");
-            return null;
-        }
-        return value.asText();
-    }
-
-    // careful: we check the type first, because asDouble() turns "abc" into 0 without an error
-    private double readNumber(String file, String element, JsonNode node, String field) {
-        JsonNode value = node.get(field);
-        if (value == null) {
-            addError(file, element, "Λείπει το πεδίο «" + field + "».");
-            return 0;
-        }
-        // something like 1e999 is too big for a double and becomes infinity
-        if (!value.isNumber() || Double.isInfinite(value.asDouble())) {
-            addError(file, element, "Το πεδίο «" + field + "» πρέπει να είναι αριθμός.");
-            return 0;
-        }
-        return value.asDouble();
-    }
-
-    private int readInteger(String file, String element, JsonNode node, String field) {
-        JsonNode value = node.get(field);
-        if (value == null) {
-            addError(file, element, "Λείπει το πεδίο «" + field + "».");
-            return 0;
-        }
-        if (!value.isInt()) {
-            addError(file, element, "Το πεδίο «" + field + "» πρέπει να είναι ακέραιος αριθμός.");
-            return 0;
-        }
-        return value.asInt();
-    }
-
-    private JsonNode readList(String file, String element, JsonNode node, String field) {
-        JsonNode value = node.get(field);
-        if (value == null) {
-            addError(file, element, "Λείπει το πεδίο «" + field + "».");
-            return mapper.createArrayNode();
-        }
-        if (!value.isArray()) {
-            addError(file, element, "Το πεδίο «" + field + "» πρέπει να είναι πίνακας [ ].");
-            return mapper.createArrayNode();
-        }
-        return value;
-    }
-
-    // if there is no id we say e.g. "units 2", so that the user can still find the mistake
-    private String readId(String file, String list, int position, JsonNode node) {
-        String element = list + " " + position;
-        String id = readText(file, element, node, "id");
-        if (id == null) {
-            return element;
-        }
-        return id;
     }
 
     private IslandMap readMap(JsonNode rowNodes, int width, int height) {
@@ -444,6 +259,8 @@ public class FileHandler {
         return new Battery(id, capex, life, size, pmax, eff, socMin, socMax);
     }
 
+    // ----- 3. The days (weights.json and the CSV files) -----
+
     // we read only the csv files that are in weights.json, the guide says to ignore the rest
     private List<Day> readDays(Path daysFolder, JsonNode weightsFile, List<String> categories) {
         List<Day> days = new ArrayList<>();
@@ -542,14 +359,6 @@ public class FileHandler {
         return lines;
     }
 
-    private String[] splitLine(String line) {
-        String[] cells = line.split(",", -1); // -1 or else Java throws away the empty cells at the end
-        for (int i = 0; i < cells.length; i++) {
-            cells[i] = cells[i].trim();
-        }
-        return cells;
-    }
-
     // gives back -1 if the column doesn't exist
     private int findColumn(String file, String[] header, String name) {
         for (int column = 0; column < header.length; column++) {
@@ -604,6 +413,14 @@ public class FileHandler {
         return values;
     }
 
+    private String[] splitLine(String line) {
+        String[] cells = line.split(",", -1); // -1 or else Java throws away the empty cells at the end
+        for (int i = 0; i < cells.length; i++) {
+            cells[i] = cells[i].trim();
+        }
+        return cells;
+    }
+
     // not Double.parseDouble, because it accepts texts like "NaN" and "5d"
     private double toNumber(String text) {
         double value = new BigDecimal(text).doubleValue();
@@ -611,5 +428,302 @@ public class FileHandler {
             throw new NumberFormatException();
         }
         return value;
+    }
+
+    // ----- 4. Save and create a scenario -----
+
+    // Writes only island.json, because the app never changes the catalog and the days.
+    // Gives back false if it can't, then getErrors() says why
+    public boolean saveIsland(Island island) {
+        errors = new ArrayList<>();
+        IslandMap map = island.getMap();
+
+        ObjectNode root = mapper.createObjectNode();
+        root.put("name", island.getName());
+        root.put("width", map.getWidth());
+        root.put("height", map.getHeight());
+        root.put("budget", island.getBudget());
+        writeMap(root.putArray("map"), map);
+        writeUnits(root.putArray("units"), island.getUnits());
+        writeSites(root.putArray("sites"), island.getSites());
+
+        // one row of the map in each line, so that we can still see the map when we open the file
+        DefaultPrettyPrinter printer = new DefaultPrettyPrinter();
+        printer.indentArraysWith(DefaultIndenter.SYSTEM_LINEFEED_INSTANCE);
+        try {
+            String text = mapper.writer(printer).writeValueAsString(root);
+            Files.writeString(SCENARIOS.resolve(island.getId()).resolve(ISLAND_FILE), text); // always in UTF-8
+            return true;
+        } catch (IOException e) {
+            addError(ISLAND_FILE, "", "Το αρχείο δεν γράφεται.");
+            return false;
+        }
+    }
+
+    private void writeMap(ArrayNode rows, IslandMap map) {
+        for (int y = 0; y < map.getHeight(); y++) {
+            String row = "";
+            for (int x = 0; x < map.getWidth(); x++) {
+                row = row + map.getTerrain(x, y);
+            }
+            rows.add(row);
+        }
+    }
+
+    private void writeUnits(ArrayNode unitNodes, List<Unit> units) {
+        for (Unit unit : units) {
+            ObjectNode node = unitNodes.addObject();
+            node.put("id", unit.getId());
+            node.put("type", unit.getType());
+            node.put("x", unit.getX());
+            node.put("y", unit.getY());
+            if (unit instanceof Diesel) {
+                Diesel diesel = (Diesel) unit;
+                node.put("pmin", diesel.getPmin());
+                node.put("pmax", diesel.getPmax());
+                node.put("fuel", diesel.getFuel());
+                node.put("co2", diesel.getCo2());
+                node.put("start", diesel.getStart());
+            } else if (unit instanceof Load) {
+                Load load = (Load) unit;
+                node.put("category", load.getCategory());
+                node.put("scale", load.getScale());
+            }
+        }
+    }
+
+    // same order as in the list, because the batteries are used in this order
+    private void writeSites(ArrayNode siteNodes, List<Site> sites) {
+        for (Site site : sites) {
+            ObjectNode node = siteNodes.addObject();
+            node.put("id", site.getId());
+            node.put("x", site.getX());
+            node.put("y", site.getY());
+            ArrayNode allowed = node.putArray("allowed");
+            for (String type : site.getAllowed()) {
+                allowed.add(type);
+            }
+        }
+    }
+
+    // Makes a new scenario with an empty island. The catalog and the days are copied from the scenario sourceId.
+    // Gives back false if it can't, then getErrors() says why
+    public boolean createScenario(String name, int width, int height, double budget, String sourceId) {
+        Island source = loadScenario(sourceId);
+        if (source == null) { // we don't copy from a scenario with mistakes
+            return false;
+        }
+        Path oldFolder = SCENARIOS.resolve(sourceId);
+        Path newFolder = SCENARIOS.resolve(name);
+        if (Files.exists(newFolder)) {
+            addError(name, "", "Υπάρχει ήδη σενάριο με αυτό το όνομα.");
+            return false;
+        }
+
+        try {
+            Files.createDirectories(newFolder.resolve("days"));
+            Files.copy(oldFolder.resolve(CATALOG_FILE), newFolder.resolve(CATALOG_FILE));
+            Files.copy(oldFolder.resolve(WEIGHTS_FILE), newFolder.resolve(WEIGHTS_FILE));
+            for (Day day : source.getDays()) {
+                String dayFile = "days/" + day.getFileName();
+                Files.copy(oldFolder.resolve(dayFile), newFolder.resolve(dayFile));
+            }
+        } catch (IOException e) {
+            addError(name, "", "Ο φάκελος δεν γράφεται.");
+            return false;
+        }
+
+        List<String> rows = new ArrayList<>();
+        for (int y = 0; y < height; y++) {
+            rows.add(".".repeat(width)); // all land, the user paints the rest
+        }
+        // every island needs a diesel, so we start with the same one in the corner
+        Diesel old = source.getDiesel();
+        List<Unit> units = new ArrayList<>();
+        units.add(new Diesel("d1", 0, 0, old.getPmin(), old.getPmax(), old.getFuel(), old.getCo2(), old.getStart()));
+
+        Island island = new Island(name, name, budget, new IslandMap(rows), units,
+                new ArrayList<>(), source.getCatalog(), source.getDays());
+        return saveIsland(island);
+    }
+
+    // ----- 5. Plans -----
+
+    // gives back false if it can't, then getErrors() says why
+    public boolean savePlan(String name, Plan plan, Island island) {
+        errors = new ArrayList<>();
+        ObjectNode root = mapper.createObjectNode();
+        root.put("scenario", island.getId()); // other scenarios can have the same ids, so we must know which one it was
+        ArrayNode builds = root.putArray("builds");
+        for (Site site : island.getSites()) {
+            Unit unit = plan.getUnit(site.getId());
+            if (unit != null) {
+                ObjectNode node = builds.addObject();
+                node.put("site", site.getId());
+                node.put("unit", unit.getId());
+            }
+        }
+
+        try {
+            String text = mapper.writerWithDefaultPrettyPrinter().writeValueAsString(root);
+            Files.createDirectories(PLANS); // the first time it doesn't exist
+            Files.writeString(PLANS.resolve(name + ".json"), text);
+            return true;
+        } catch (IOException e) {
+            addError(name + ".json", "", "Το αρχείο δεν γράφεται.");
+            return false;
+        }
+    }
+
+    // gives back null if the plan doesn't fit this island, then getErrors() says why
+    public Plan loadPlan(String name, Island island) {
+        errors = new ArrayList<>();
+        String file = name + ".json";
+        JsonNode root = readJson(PLANS, file);
+        if (root == null) {
+            return null;
+        }
+        String scenario = readText(file, "", root, "scenario");
+        if (scenario != null && !scenario.equals(island.getId())) {
+            addError(file, "", "Το σχέδιο είναι για το σενάριο «" + scenario + "», όχι για το «" + island.getId() + "».");
+            return null; // the sites are different, so there is no point in checking them
+        }
+
+        Plan plan = new Plan();
+        for (JsonNode node : readList(file, "", root, "builds")) {
+            String siteId = readText(file, "builds", node, "site");
+            String unitId = readText(file, "builds", node, "unit");
+            if (siteId != null && unitId != null) {
+                addToPlan(file, plan, siteId, unitId, island);
+            }
+        }
+        if (!errors.isEmpty()) {
+            return null;
+        }
+        return plan;
+    }
+
+    private void addToPlan(String file, Plan plan, String siteId, String unitId, Island island) {
+        Site site = null;
+        for (Site s : island.getSites()) {
+            if (s.getId().equals(siteId)) {
+                site = s;
+            }
+        }
+        Unit unit = null;
+        for (Unit u : island.getCatalog()) {
+            if (u.getId().equals(unitId)) {
+                unit = u;
+            }
+        }
+
+        if (site == null) {
+            addError(file, siteId, "Δεν υπάρχει τέτοια θέση στο νησί.");
+        } else if (unit == null) {
+            addError(file, siteId, "Το «" + unitId + "» δεν υπάρχει στον κατάλογο.");
+        } else if (!site.getAllowed().contains(unit.getType())) {
+            addError(file, siteId, "Εδώ δεν επιτρέπεται " + unit.getType() + ", άρα ούτε το «" + unitId + "».");
+        } else if (plan.getUnit(siteId) != null) {
+            addError(file, siteId, "Η θέση υπάρχει δύο φορές στο σχέδιο.");
+        } else {
+            plan.build(siteId, unit);
+        }
+    }
+
+    // ----- 6. Small methods that all the above use -----
+
+    // reads a whole JSON file, gives back null if it can't
+    private JsonNode readJson(Path folder, String fileName) {
+        File file = folder.resolve(fileName).toFile();
+        if (!file.exists()) {
+            addError(fileName, "", "Το αρχείο λείπει.");
+            return null;
+        }
+        try {
+            JsonNode root = mapper.readTree(file);
+            if (!root.isObject()) { // e.g. an empty file
+                addError(fileName, "", "Το αρχείο πρέπει να περιέχει ένα αντικείμενο JSON { }.");
+                return null;
+            }
+            return root;
+        } catch (JsonProcessingException e) {
+            int line = e.getLocation().getLineNr();
+            addError(fileName, "", "Το JSON δεν είναι σωστό, κοντά στη γραμμή " + line + ".");
+            return null;
+        } catch (IOException e) {
+            addError(fileName, "", "Το αρχείο δεν διαβάζεται.");
+            return null;
+        }
+    }
+
+    // The next four read one field. If it's missing or has the wrong type they add an error
+    // and give back an empty value, so that we go on and find the other mistakes too.
+
+    private String readText(String file, String element, JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value == null) {
+            addError(file, element, "Λείπει το πεδίο «" + field + "».");
+            return null;
+        }
+        if (!value.isTextual()) {
+            addError(file, element, "Το πεδίο «" + field + "» πρέπει να είναι κείμενο.");
+            return null;
+        }
+        return value.asText();
+    }
+
+    // careful: we check the type first, because asDouble() turns "abc" into 0 without an error
+    private double readNumber(String file, String element, JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value == null) {
+            addError(file, element, "Λείπει το πεδίο «" + field + "».");
+            return 0;
+        }
+        // something like 1e999 is too big for a double and becomes infinity
+        if (!value.isNumber() || Double.isInfinite(value.asDouble())) {
+            addError(file, element, "Το πεδίο «" + field + "» πρέπει να είναι αριθμός.");
+            return 0;
+        }
+        return value.asDouble();
+    }
+
+    private int readInteger(String file, String element, JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value == null) {
+            addError(file, element, "Λείπει το πεδίο «" + field + "».");
+            return 0;
+        }
+        if (!value.isInt()) {
+            addError(file, element, "Το πεδίο «" + field + "» πρέπει να είναι ακέραιος αριθμός.");
+            return 0;
+        }
+        return value.asInt();
+    }
+
+    private JsonNode readList(String file, String element, JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value == null) {
+            addError(file, element, "Λείπει το πεδίο «" + field + "».");
+            return mapper.createArrayNode();
+        }
+        if (!value.isArray()) {
+            addError(file, element, "Το πεδίο «" + field + "» πρέπει να είναι πίνακας [ ].");
+            return mapper.createArrayNode();
+        }
+        return value;
+    }
+
+    // if there is no id we say e.g. "units 2", so that the user can still find the mistake
+    private String readId(String file, String list, int position, JsonNode node) {
+        String element = list + " " + position;
+        String id = readText(file, element, node, "id");
+        if (id == null) {
+            return element;
+        }
+        return id;
+    }
+
+    private void addError(String file, String element, String message) {
+        errors.add(new ValidationError(file, element, message));
     }
 }
