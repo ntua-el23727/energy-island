@@ -81,4 +81,24 @@ public class Island {
         }
         return loads;
     }
+
+    // null if there is no unit in this cell
+    public Unit getUnitAt(int x, int y) {
+        for (Unit unit : units) {
+            if (unit.getX() == x && unit.getY() == y) {
+                return unit;
+            }
+        }
+        return null;
+    }
+
+    // null if there is no site in this cell
+    public Site getSiteAt(int x, int y) {
+        for (Site site : sites) {
+            if (site.getX() == x && site.getY() == y) {
+                return site;
+            }
+        }
+        return null;
+    }
 }

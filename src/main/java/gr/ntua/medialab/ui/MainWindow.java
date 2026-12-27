@@ -1,8 +1,13 @@
 package gr.ntua.medialab.ui;
 
+import gr.ntua.medialab.Day;
+import gr.ntua.medialab.Diesel;
 import gr.ntua.medialab.FileHandler;
 import gr.ntua.medialab.Island;
+import gr.ntua.medialab.Load;
 import gr.ntua.medialab.Plan;
+import gr.ntua.medialab.Site;
+import gr.ntua.medialab.Unit;
 import gr.ntua.medialab.ValidationError;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -21,6 +26,7 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -36,8 +42,13 @@ public class MainWindow extends BorderPane {
 
     private final ComboBox<String> scenarioBox = new ComboBox<>(); // the dropdown with the scenarios
 
-    private final ComboBox<String> terrainBox = new ComboBox<>(); // what we paint on the map
+    private final ComboBox<String> toolBox = new ComboBox<>(); // what a click on the map does
+    private final Label toolLabel = new Label(); // a short message next to the tools
     private final TextField budgetField = new TextField();
+
+    // what we are moving now, both are null if nothing
+    private Unit movingUnit;
+    private Site movingSite;
 
     private final Label nameLabel = new Label();
     private final Label budgetLabel = new Label();
@@ -95,6 +106,7 @@ public class MainWindow extends BorderPane {
         }
         island = newIsland;
         plan = new Plan(); // the old plan was for the other island
+        stopMoving();
         updateSummary();
         mapView.setIsland(island);
     }
@@ -157,9 +169,11 @@ public class MainWindow extends BorderPane {
 
     // first tab: change the island and choose the plan
     private BorderPane createEditor() {
-        terrainBox.getItems().addAll("~ θάλασσα", ". ξηρά", "^ βουνό", "H οικισμός");
-        terrainBox.setPromptText("διάλεξε");
-        mapView.setOnMouseClicked(event -> paintCell(event.getX(), event.getY()));
+        toolBox.getItems().addAll("~ θάλασσα", ". ξηρά", "^ βουνό", "H οικισμός",
+                "νέο φορτίο", "νέα θέση", "μετακίνηση", "διαγραφή");
+        toolBox.setPromptText("διάλεξε");
+        toolBox.setOnAction(event -> stopMoving());
+        mapView.setOnMouseClicked(event -> clickMap(event.getX(), event.getY()));
 
         Button budgetButton = new Button("Αλλαγή");
         budgetButton.setOnAction(event -> changeBudget());
@@ -167,11 +181,12 @@ public class MainWindow extends BorderPane {
         HBox tools = new HBox(10);
         tools.setPadding(new Insets(10));
         tools.setAlignment(Pos.CENTER_LEFT);
-        tools.getChildren().add(new Label("Έδαφος:"));
-        tools.getChildren().add(terrainBox);
+        tools.getChildren().add(new Label("Ενέργεια:"));
+        tools.getChildren().add(toolBox);
         tools.getChildren().add(new Label("Νέος προϋπολογισμός:"));
         tools.getChildren().add(budgetField);
         tools.getChildren().add(budgetButton);
+        tools.getChildren().add(toolLabel);
 
         BorderPane editor = new BorderPane();
         editor.setTop(tools);
@@ -180,8 +195,9 @@ public class MainWindow extends BorderPane {
     }
 
     // mouseX and mouseY are pixels, we need to find the cell
-    private void paintCell(double mouseX, double mouseY) {
-        if (terrainBox.getValue() == null) { // nothing is chosen yet
+    private void clickMap(double mouseX, double mouseY) {
+        String tool = toolBox.getValue();
+        if (tool == null) { // nothing is chosen yet
             return;
         }
         int x = (int) (mouseX / MapView.CELL_SIZE);
@@ -189,9 +205,141 @@ public class MainWindow extends BorderPane {
         if (!island.getMap().isInside(x, y)) {
             return;
         }
-        char symbol = terrainBox.getValue().charAt(0); // "~ θάλασσα" -> '~'
-        island.getMap().setTerrain(x, y, symbol);
+
+        // the same texts as in createEditor
+        if (tool.equals("νέο φορτίο")) {
+            addLoad(x, y);
+        } else if (tool.equals("νέα θέση")) {
+            addSite(x, y);
+        } else if (tool.equals("μετακίνηση")) {
+            move(x, y);
+        } else if (tool.equals("διαγραφή")) {
+            delete(x, y);
+        } else {
+            char symbol = tool.charAt(0); // "~ θάλασσα" -> '~'
+            island.getMap().setTerrain(x, y, symbol);
+        }
         mapView.setIsland(island); // show the change
+    }
+
+    private boolean isEmpty(int x, int y) {
+        return island.getUnitAt(x, y) == null && island.getSiteAt(x, y) == null;
+    }
+
+    // the first free id, e.g. "s7" if there are s1 to s6
+    private String createId(String letter) {
+        List<String> usedIds = new ArrayList<>();
+        for (Unit unit : island.getUnits()) {
+            usedIds.add(unit.getId());
+        }
+        for (Site site : island.getSites()) {
+            usedIds.add(site.getId());
+        }
+
+        int number = 1;
+        while (usedIds.contains(letter + number)) {
+            number++;
+        }
+        return letter + number;
+    }
+
+    private void addLoad(int x, int y) {
+        if (!isEmpty(x, y)) {
+            toolLabel.setText("Το κουτί δεν είναι άδειο.");
+            return;
+        }
+        String category = findCategory();
+        if (category == null) {
+            toolLabel.setText("Δεν υπάρχει κατηγορία φορτίου στα CSV.");
+            return;
+        }
+        // scale 0.1 for now, the user can change it later (B8)
+        Load load = new Load(createId("v"), x, y, category, 0.1);
+        island.getUnits().add(load);
+        toolLabel.setText("Μπήκε το " + load.getId() + ".");
+    }
+
+    // the first category that exists in all the days
+    private String findCategory() {
+        for (String category : island.getDays().get(0).getCategories()) {
+            boolean isInAllDays = true;
+            for (Day day : island.getDays()) {
+                if (!day.getCategories().contains(category)) {
+                    isInAllDays = false;
+                }
+            }
+            if (isInAllDays) {
+                return category;
+            }
+        }
+        return null;
+    }
+
+    private void addSite(int x, int y) {
+        if (!isEmpty(x, y)) {
+            toolLabel.setText("Το κουτί δεν είναι άδειο.");
+            return;
+        }
+        List<String> allowed = new ArrayList<>();
+        allowed.add("PV");
+        allowed.add("WIND");
+        allowed.add("BATTERY");
+        Site site = new Site(createId("s"), x, y, allowed);
+        island.getSites().add(site);
+        toolLabel.setText("Μπήκε το " + site.getId() + ".");
+    }
+
+    // it needs two clicks: the first one picks something and the second one puts it down
+    private void move(int x, int y) {
+        if (movingUnit == null && movingSite == null) {
+            movingUnit = island.getUnitAt(x, y);
+            movingSite = island.getSiteAt(x, y);
+            if (movingUnit != null) {
+                toolLabel.setText("Πού να πάει το " + movingUnit.getId() + ";");
+            }
+            if (movingSite != null) {
+                toolLabel.setText("Πού να πάει το " + movingSite.getId() + ";");
+            }
+            return;
+        }
+
+        if (!isEmpty(x, y)) {
+            toolLabel.setText("Το κουτί δεν είναι άδειο.");
+            return;
+        }
+        if (movingUnit != null) {
+            movingUnit.setPosition(x, y);
+        }
+        if (movingSite != null) {
+            movingSite.setPosition(x, y);
+        }
+        stopMoving();
+    }
+
+    private void stopMoving() {
+        movingUnit = null;
+        movingSite = null;
+        toolLabel.setText("");
+    }
+
+    private void delete(int x, int y) {
+        toolLabel.setText(""); // remove the old message
+        Unit unit = island.getUnitAt(x, y);
+        if (unit instanceof Diesel) { // every island needs exactly one
+            toolLabel.setText("Το ντίζελ δεν σβήνεται, μόνο μετακινείται.");
+            return;
+        }
+        if (unit != null) {
+            island.getUnits().remove(unit);
+            toolLabel.setText("Σβήστηκε το " + unit.getId() + ".");
+        }
+        Site site = island.getSiteAt(x, y);
+        if (site != null) {
+            island.getSites().remove(site);
+            plan.remove(site.getId()); // nothing can be built there any more
+            updateSummary();
+            toolLabel.setText("Σβήστηκε το " + site.getId() + ".");
+        }
     }
 
     private void changeBudget() {
