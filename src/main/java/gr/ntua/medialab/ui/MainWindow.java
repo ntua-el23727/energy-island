@@ -10,10 +10,13 @@ import gr.ntua.medialab.Plan;
 import gr.ntua.medialab.Site;
 import gr.ntua.medialab.Unit;
 import gr.ntua.medialab.ValidationError;
+import gr.ntua.medialab.Validator;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
@@ -22,6 +25,7 @@ import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
@@ -179,7 +183,7 @@ public class MainWindow extends BorderPane {
     // first tab: change the island and choose the plan
     private BorderPane createEditor() {
         toolBox.getItems().addAll("~ θάλασσα", ". ξηρά", "^ βουνό", "H οικισμός",
-                "νέο φορτίο", "νέα θέση", "μετακίνηση", "διαγραφή");
+                "νέο φορτίο", "νέα θέση", "μετακίνηση", "διαγραφή", "παράμετροι");
         toolBox.setPromptText("διάλεξε");
         toolBox.setOnAction(event -> stopMoving());
         mapView.setOnMouseClicked(event -> clickMap(event.getX(), event.getY()));
@@ -224,6 +228,8 @@ public class MainWindow extends BorderPane {
             move(x, y);
         } else if (tool.equals("διαγραφή")) {
             delete(x, y);
+        } else if (tool.equals("παράμετροι")) {
+            editParameters(x, y);
         } else {
             paint(x, y, tool.charAt(0)); // "~ θάλασσα" -> '~'
         }
@@ -278,31 +284,38 @@ public class MainWindow extends BorderPane {
             toolLabel.setText("Το φορτίο μπαίνει μόνο σε οικισμό (H).");
             return;
         }
-        String category = findCategory();
-        if (category == null) {
+        List<String> categories = findCategories();
+        if (categories.isEmpty()) {
             toolLabel.setText("Δεν υπάρχει κατηγορία φορτίου στα CSV.");
             return;
         }
-        // scale 0.1 for now, the user can change it later (B8)
-        Load load = new Load(createId("v"), x, y, category, 0.1);
+        // the user can change the category and the scale later, with "παράμετροι"
+        Load load = new Load(createId("v"), x, y, categories.get(0), 0.1);
         island.getUnits().add(load);
         toolLabel.setText("Μπήκε το " + load.getId() + ".");
     }
 
-    // the first category that exists in all the days
-    private String findCategory() {
+    // the categories that a load can have: they exist in all the days and have no negative values
+    private List<String> findCategories() {
+        List<String> categories = new ArrayList<>();
         for (String category : island.getDays().get(0).getCategories()) {
-            boolean isInAllDays = true;
+            boolean isCorrect = true;
             for (Day day : island.getDays()) {
                 if (!day.getCategories().contains(category)) {
-                    isInAllDays = false;
+                    isCorrect = false;
+                    break;
+                }
+                for (int hour = 0; hour < 24; hour++) {
+                    if (day.getDemand(category, hour) < 0) {
+                        isCorrect = false;
+                    }
                 }
             }
-            if (isInAllDays) {
-                return category;
+            if (isCorrect) {
+                categories.add(category);
             }
         }
-        return null;
+        return categories;
     }
 
     private void addSite(int x, int y) {
@@ -386,6 +399,154 @@ public class MainWindow extends BorderPane {
             updateSummary();
             toolLabel.setText("Σβήστηκε το " + site.getId() + ".");
         }
+    }
+
+    private void editParameters(int x, int y) {
+        toolLabel.setText(""); // remove the old message
+        Unit unit = island.getUnitAt(x, y);
+        Site site = island.getSiteAt(x, y);
+        if (unit instanceof Diesel) {
+            editDiesel((Diesel) unit);
+        } else if (unit instanceof Load) {
+            editLoad((Load) unit);
+        } else if (site != null) {
+            editSite(site);
+        } else {
+            toolLabel.setText("Δεν υπάρχει τίποτα εδώ.");
+        }
+    }
+
+    private void editDiesel(Diesel diesel) {
+        TextField pminField = new TextField(String.valueOf(diesel.getPmin()));
+        TextField pmaxField = new TextField(String.valueOf(diesel.getPmax()));
+        TextField fuelField = new TextField(String.valueOf(diesel.getFuel()));
+        TextField co2Field = new TextField(String.valueOf(diesel.getCo2()));
+        TextField startField = new TextField(String.valueOf(diesel.getStart()));
+
+        GridPane form = new GridPane();
+        form.setHgap(10);
+        form.setVgap(10);
+        form.addRow(0, new Label("pmin, ελάχιστη ισχύς (kW):"), pminField);
+        form.addRow(1, new Label("pmax, μέγιστη ισχύς (kW):"), pmaxField);
+        form.addRow(2, new Label("fuel, κόστος καυσίμου (€/kWh):"), fuelField);
+        form.addRow(3, new Label("co2, εκπομπές (kg/kWh):"), co2Field);
+        form.addRow(4, new Label("start, κόστος εκκίνησης (€):"), startField);
+
+        Alert window = new Alert(Alert.AlertType.CONFIRMATION);
+        window.setTitle("Παράμετροι του " + diesel.getId());
+        window.setHeaderText(null);
+        window.setGraphic(null); // no icon
+        window.getDialogPane().setContent(form);
+        window.showAndWait();
+        if (window.getResult() != ButtonType.OK) {
+            return;
+        }
+
+        Diesel newDiesel;
+        try {
+            newDiesel = new Diesel(diesel.getId(), diesel.getX(), diesel.getY(), readNumber(pminField),
+                    readNumber(pmaxField), readNumber(fuelField), readNumber(co2Field), readNumber(startField));
+        } catch (NumberFormatException e) {
+            showErrors("Δεν άλλαξε τίποτα. Όλες οι τιμές πρέπει να είναι αριθμοί, π.χ. 0.75.", new ArrayList<>());
+            return;
+        }
+        replaceUnit(diesel, newDiesel);
+    }
+
+    private void editLoad(Load load) {
+        ComboBox<String> categoryBox = new ComboBox<>();
+        categoryBox.getItems().addAll(findCategories());
+        categoryBox.setValue(load.getCategory());
+        TextField scaleField = new TextField(String.valueOf(load.getScale()));
+
+        GridPane form = new GridPane();
+        form.setHgap(10);
+        form.setVgap(10);
+        form.addRow(0, new Label("category, κατηγορία:"), categoryBox);
+        form.addRow(1, new Label("scale, κλίμακα:"), scaleField);
+
+        Alert window = new Alert(Alert.AlertType.CONFIRMATION);
+        window.setTitle("Παράμετροι του " + load.getId());
+        window.setHeaderText(null);
+        window.setGraphic(null); // no icon
+        window.getDialogPane().setContent(form);
+        window.showAndWait();
+        if (window.getResult() != ButtonType.OK) {
+            return;
+        }
+
+        Load newLoad;
+        try {
+            newLoad = new Load(load.getId(), load.getX(), load.getY(), categoryBox.getValue(), readNumber(scaleField));
+        } catch (NumberFormatException e) {
+            showErrors("Δεν άλλαξε τίποτα. Η κλίμακα πρέπει να είναι αριθμός, π.χ. 0.75.", new ArrayList<>());
+            return;
+        }
+        replaceUnit(load, newLoad);
+    }
+
+    // puts the new unit in the place of the old one, but only if the island is still correct
+    private void replaceUnit(Unit oldUnit, Unit newUnit) {
+        int position = island.getUnits().indexOf(oldUnit);
+        island.getUnits().set(position, newUnit);
+
+        Validator validator = new Validator();
+        List<ValidationError> errors = validator.checkIsland(island);
+        if (!errors.isEmpty()) {
+            island.getUnits().set(position, oldUnit); // undo
+            showErrors("Δεν άλλαξε τίποτα.", errors);
+        }
+    }
+
+    private void editSite(Site site) {
+        CheckBox solarBox = new CheckBox("PV, φωτοβολταϊκό");
+        CheckBox windBox = new CheckBox("WIND, ανεμογεννήτρια");
+        CheckBox batteryBox = new CheckBox("BATTERY, μπαταρία");
+        solarBox.setSelected(site.getAllowed().contains("PV"));
+        windBox.setSelected(site.getAllowed().contains("WIND"));
+        batteryBox.setSelected(site.getAllowed().contains("BATTERY"));
+
+        VBox form = new VBox(10);
+        form.getChildren().add(new Label("Τι επιτρέπεται να χτιστεί εδώ:"));
+        form.getChildren().add(solarBox);
+        form.getChildren().add(windBox);
+        form.getChildren().add(batteryBox);
+
+        Alert window = new Alert(Alert.AlertType.CONFIRMATION);
+        window.setTitle("Παράμετροι του " + site.getId());
+        window.setHeaderText(null);
+        window.setGraphic(null); // no icon
+        window.getDialogPane().setContent(form);
+        window.showAndWait();
+        if (window.getResult() != ButtonType.OK) {
+            return;
+        }
+
+        List<String> allowed = new ArrayList<>();
+        if (solarBox.isSelected()) {
+            allowed.add("PV");
+        }
+        if (windBox.isSelected()) {
+            allowed.add("WIND");
+        }
+        if (batteryBox.isSelected()) {
+            allowed.add("BATTERY");
+        }
+        if (allowed.isEmpty()) {
+            showErrors("Δεν άλλαξε τίποτα. Πρέπει να επιτρέπεται τουλάχιστον ένα.", new ArrayList<>());
+            return;
+        }
+        site.setAllowed(allowed);
+    }
+
+    // throws NumberFormatException if the text is not a number
+    private double readNumber(TextField field) {
+        // not Double.parseDouble, because it accepts texts like "NaN" and "5d"
+        double value = new BigDecimal(field.getText().trim()).doubleValue();
+        if (Double.isInfinite(value)) { // e.g. 1e999
+            throw new NumberFormatException();
+        }
+        return value;
     }
 
     private void changeBudget() {
