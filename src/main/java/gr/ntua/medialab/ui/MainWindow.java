@@ -71,7 +71,7 @@ public class MainWindow extends BorderPane {
         this.fileHandler = fileHandler;
         this.island = island;
         this.plan = new Plan();
-        this.mapView = new MapView(island);
+        this.mapView = new MapView(island, plan);
 
         VBox summary = createSummary();
         SplitPane splitPane = new SplitPane(summary, createTabs());
@@ -230,7 +230,7 @@ public class MainWindow extends BorderPane {
         hasChanges = false;
         stopMoving();
         updateSummary();
-        mapView.setIsland(island);
+        mapView.show(island, plan);
     }
 
     // all the errors together, one in each line
@@ -305,7 +305,8 @@ public class MainWindow extends BorderPane {
     // first tab: change the island and choose the plan
     private BorderPane createEditor() {
         toolBox.getItems().addAll("έδαφος: ~ θάλασσα", "έδαφος: . ξηρά", "έδαφος: ^ βουνό", "έδαφος: H οικισμός",
-                "βάλε σπίτι (φορτίο)", "βάλε πινέζα (θέση)", "μετακίνησε", "σβήσε", "άλλαξε τιμές");
+                "βάλε σπίτι (φορτίο)", "βάλε πινέζα (θέση)", "μετακίνησε", "σβήσε", "άλλαξε τιμές",
+                "χτίσε σε πινέζα");
         toolBox.setPromptText("διάλεξε");
         toolBox.setOnAction(event -> stopMoving());
         mapView.setOnMouseClicked(event -> clickMap(event.getX(), event.getY()));
@@ -349,10 +350,12 @@ public class MainWindow extends BorderPane {
             delete(x, y);
         } else if (tool.equals("άλλαξε τιμές")) {
             editParameters(x, y);
+        } else if (tool.equals("χτίσε σε πινέζα")) {
+            build(x, y);
         } else {
             paint(x, y, tool.charAt(8)); // the symbol comes right after "έδαφος: "
         }
-        mapView.setIsland(island); // show the change
+        mapView.show(island, plan); // show the change
     }
 
     private void paint(int x, int y, char symbol) {
@@ -516,9 +519,12 @@ public class MainWindow extends BorderPane {
         if (site != null) {
             island.getSites().remove(site);
             hasChanges = true;
+            toolLabel.setText("Σβήστηκε το " + site.getId() + ".");
+            if (plan.getUnit(site.getId()) != null) {
+                toolLabel.setText("Σβήστηκε το " + site.getId() + " και ό,τι είχε πάνω του.");
+            }
             plan.remove(site.getId()); // nothing can be built there any more
             updateSummary();
-            toolLabel.setText("Σβήστηκε το " + site.getId() + ".");
         }
     }
 
@@ -639,6 +645,47 @@ public class MainWindow extends BorderPane {
         }
         site.setAllowed(allowed);
         hasChanges = true;
+
+        Unit built = plan.getUnit(site.getId());
+        if (built != null && !allowed.contains(built.getType())) {
+            plan.remove(site.getId());
+            updateSummary();
+            showMessage("Το " + built.getId() + " έφυγε από το " + site.getId() + ", γιατί δεν επιτρέπεται πια εκεί.");
+        }
+    }
+
+    // choose what to build on a site, this changes the plan and not the island
+    private void build(int x, int y) {
+        toolLabel.setText(""); // remove the old message
+        Site site = island.getSiteAt(x, y);
+        if (site == null) {
+            toolLabel.setText("Χτίζεις μόνο πάνω σε πινέζα.");
+            return;
+        }
+
+        // only what is allowed here. Line 0 of the list is "τίποτα", so choices starts with a null
+        List<Unit> choices = new ArrayList<>();
+        ComboBox<String> unitBox = new ComboBox<>();
+        choices.add(null);
+        unitBox.getItems().add("τίποτα");
+        for (Unit unit : island.getCatalog()) {
+            if (site.getAllowed().contains(unit.getType())) {
+                choices.add(unit);
+                unitBox.getItems().add(unit.getId() + ", " + unit.getType() + ", " + formatEuro(unit.getCapex()));
+            }
+        }
+        unitBox.getSelectionModel().select(choices.indexOf(plan.getUnit(site.getId()))); // what is there now
+
+        if (!showForm("Χτίσιμο στο " + site.getId(), new HBox(10, new Label("Τι να χτιστεί:"), unitBox))) {
+            return;
+        }
+        Unit chosen = choices.get(unitBox.getSelectionModel().getSelectedIndex());
+        if (chosen == null) {
+            plan.remove(site.getId());
+        } else {
+            plan.build(site.getId(), chosen);
+        }
+        updateSummary();
     }
 
     // careful: throws NumberFormatException if the text is not a number
