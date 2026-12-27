@@ -4,6 +4,7 @@ import gr.ntua.medialab.Day;
 import gr.ntua.medialab.Diesel;
 import gr.ntua.medialab.FileHandler;
 import gr.ntua.medialab.Island;
+import gr.ntua.medialab.IslandMap;
 import gr.ntua.medialab.Load;
 import gr.ntua.medialab.Plan;
 import gr.ntua.medialab.Site;
@@ -151,6 +152,14 @@ public class MainWindow extends BorderPane {
         summary.getChildren().add(costLabel);
         summary.getChildren().add(renewableLabel);
         summary.getChildren().add(acceptableLabel);
+
+        Label helpLabel = new Label("Οδηγίες:\n"
+                + "1. Διάλεξε σενάριο από τη λίστα πάνω.\n"
+                + "2. Διάλεξε ενέργεια και πάτα ένα κουτί στον χάρτη.\n"
+                + "3. Στη μετακίνηση πάτα πρώτα τι θα πάει και μετά πού.");
+        helpLabel.setWrapText(true);
+        helpLabel.setMinHeight(Region.USE_PREF_SIZE); // or else the text is cut in a small window
+        summary.getChildren().add(helpLabel);
         return summary;
     }
 
@@ -216,10 +225,27 @@ public class MainWindow extends BorderPane {
         } else if (tool.equals("διαγραφή")) {
             delete(x, y);
         } else {
-            char symbol = tool.charAt(0); // "~ θάλασσα" -> '~'
-            island.getMap().setTerrain(x, y, symbol);
+            paint(x, y, tool.charAt(0)); // "~ θάλασσα" -> '~'
         }
         mapView.setIsland(island); // show the change
+    }
+
+    private void paint(int x, int y, char symbol) {
+        Unit unit = island.getUnitAt(x, y);
+        Site site = island.getSiteAt(x, y);
+        // what is already in the cell must still be in a right place
+        if (unit instanceof Load && symbol != IslandMap.VILLAGE) {
+            toolLabel.setText("Εδώ υπάρχει φορτίο, που μένει μόνο σε οικισμό (H).");
+            return;
+        }
+        if (unit instanceof Diesel || site != null) {
+            if (symbol != IslandMap.LAND && symbol != IslandMap.MOUNTAIN) {
+                toolLabel.setText("Ό,τι υπάρχει εδώ μένει μόνο σε ξηρά (.) ή βουνό (^).");
+                return;
+            }
+        }
+        island.getMap().setTerrain(x, y, symbol);
+        toolLabel.setText(""); // remove the old message
     }
 
     private boolean isEmpty(int x, int y) {
@@ -246,6 +272,10 @@ public class MainWindow extends BorderPane {
     private void addLoad(int x, int y) {
         if (!isEmpty(x, y)) {
             toolLabel.setText("Το κουτί δεν είναι άδειο.");
+            return;
+        }
+        if (island.getMap().getTerrain(x, y) != IslandMap.VILLAGE) {
+            toolLabel.setText("Το φορτίο μπαίνει μόνο σε οικισμό (H).");
             return;
         }
         String category = findCategory();
@@ -280,6 +310,11 @@ public class MainWindow extends BorderPane {
             toolLabel.setText("Το κουτί δεν είναι άδειο.");
             return;
         }
+        char terrain = island.getMap().getTerrain(x, y);
+        if (terrain != IslandMap.LAND && terrain != IslandMap.MOUNTAIN) {
+            toolLabel.setText("Η θέση μπαίνει μόνο σε ξηρά (.) ή βουνό (^).");
+            return;
+        }
         List<String> allowed = new ArrayList<>();
         allowed.add("PV");
         allowed.add("WIND");
@@ -307,6 +342,17 @@ public class MainWindow extends BorderPane {
             toolLabel.setText("Το κουτί δεν είναι άδειο.");
             return;
         }
+        char terrain = island.getMap().getTerrain(x, y);
+        if (movingUnit instanceof Load) {
+            if (terrain != IslandMap.VILLAGE) {
+                toolLabel.setText("Το φορτίο μπαίνει μόνο σε οικισμό (H).");
+                return;
+            }
+        } else if (terrain != IslandMap.LAND && terrain != IslandMap.MOUNTAIN) { // the diesel or a site
+            toolLabel.setText("Μπαίνει μόνο σε ξηρά (.) ή βουνό (^).");
+            return;
+        }
+
         if (movingUnit != null) {
             movingUnit.setPosition(x, y);
         }
