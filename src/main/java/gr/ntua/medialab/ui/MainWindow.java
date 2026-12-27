@@ -40,6 +40,8 @@ import java.util.Locale;
 
 // The whole window: the summary on the left and the three tabs on the right
 public class MainWindow extends BorderPane {
+    private static final int MAX_SIZE = 50; // cells, a bigger new map would be slow to draw
+
     private final FileHandler fileHandler;
 
     // the island and the plan we work on now, all the tabs use the same ones
@@ -83,15 +85,100 @@ public class MainWindow extends BorderPane {
     }
 
     private MenuBar createMenu() {
+        MenuItem newItem = new MenuItem("Δημιουργία σεναρίου");
+        newItem.setOnAction(event -> createScenario());
         MenuItem loadItem = new MenuItem("Φόρτωση σεναρίου");
         loadItem.setOnAction(event -> scenarioBox.show()); // opens the dropdown on the left
         MenuItem saveItem = new MenuItem("Αποθήκευση σεναρίου");
         saveItem.setOnAction(event -> saveScenario());
 
         Menu fileMenu = new Menu("Αρχείο");
+        fileMenu.getItems().add(newItem);
         fileMenu.getItems().add(loadItem);
         fileMenu.getItems().add(saveItem);
         return new MenuBar(fileMenu);
+    }
+
+    private void createScenario() {
+        if (!canLoseChanges()) {
+            return;
+        }
+
+        TextField nameField = new TextField();
+        TextField widthField = new TextField("20");
+        TextField heightField = new TextField("15");
+        TextField newBudgetField = new TextField("900000");
+        ComboBox<String> sourceBox = new ComboBox<>();
+        sourceBox.getItems().addAll(fileHandler.listScenarios());
+        sourceBox.setValue(island.getId());
+
+        GridPane form = new GridPane();
+        form.setHgap(10);
+        form.setVgap(10);
+        form.addRow(0, new Label("Όνομα:"), nameField);
+        form.addRow(1, new Label("Πλάτος (κουτιά):"), widthField);
+        form.addRow(2, new Label("Ύψος (κουτιά):"), heightField);
+        form.addRow(3, new Label("Προϋπολογισμός (€):"), newBudgetField);
+        form.addRow(4, new Label("Αντιγραφή αρχείων από:"), sourceBox);
+
+        Alert window = new Alert(Alert.AlertType.CONFIRMATION);
+        window.setTitle("Δημιουργία σεναρίου");
+        window.setHeaderText(null);
+        window.setGraphic(null); // no icon
+        window.getDialogPane().setContent(form);
+        window.showAndWait();
+        if (window.getResult() != ButtonType.OK) {
+            return;
+        }
+
+        String name = nameField.getText().trim();
+        if (!isCorrectName(name)) {
+            showErrors("Το όνομα πρέπει να έχει μόνο γράμματα, αριθμούς, κενά, - και _.", new ArrayList<>());
+            return;
+        }
+        int width;
+        int height;
+        try {
+            width = Integer.parseInt(widthField.getText().trim());
+            height = Integer.parseInt(heightField.getText().trim());
+        } catch (NumberFormatException e) {
+            width = 0; // not a number, so show the message below
+            height = 0;
+        }
+        if (width < 1 || width > MAX_SIZE || height < 1 || height > MAX_SIZE) {
+            showErrors("Το πλάτος και το ύψος πρέπει να είναι ακέραιοι από 1 έως " + MAX_SIZE + ".", new ArrayList<>());
+            return;
+        }
+
+        double budget;
+        try {
+            budget = readNumber(newBudgetField);
+        } catch (NumberFormatException e) {
+            budget = -1; // not a number, so show the message below
+        }
+        if (budget < 0) {
+            showErrors("Ο προϋπολογισμός πρέπει να είναι αριθμός από 0 και πάνω, π.χ. 900000.", new ArrayList<>());
+            return;
+        }
+
+        if (!fileHandler.createScenario(name, width, height, budget, sourceBox.getValue())) {
+            showErrors("Το σενάριο δεν δημιουργήθηκε.", fileHandler.getErrors());
+            return;
+        }
+        hasChanges = false; // we already asked, so loadScenario must not ask again
+        loadScenario(name);
+        fillScenarioBox();
+    }
+
+    // the name becomes a folder, so it can't have characters like / or ?
+    private boolean isCorrectName(String name) {
+        for (int i = 0; i < name.length(); i++) {
+            char letter = name.charAt(i);
+            if (!Character.isLetterOrDigit(letter) && letter != ' ' && letter != '-' && letter != '_') {
+                return false;
+            }
+        }
+        return !name.isEmpty();
     }
 
     private void saveScenario() {

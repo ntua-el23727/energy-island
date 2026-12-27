@@ -121,6 +121,47 @@ public class FileHandler {
         }
     }
 
+    // Makes a new scenario with an empty island. The catalog and the days are copied from the scenario sourceId.
+    // Gives back false if it can't, then getErrors() says why
+    public boolean createScenario(String name, int width, int height, double budget, String sourceId) {
+        Island source = loadScenario(sourceId);
+        if (source == null) { // we don't copy from a scenario with mistakes
+            return false;
+        }
+        Path oldFolder = SCENARIOS.resolve(sourceId);
+        Path newFolder = SCENARIOS.resolve(name);
+        if (Files.exists(newFolder)) {
+            addError(name, "", "Υπάρχει ήδη σενάριο με αυτό το όνομα.");
+            return false;
+        }
+
+        try {
+            Files.createDirectories(newFolder.resolve("days"));
+            Files.copy(oldFolder.resolve(CATALOG_FILE), newFolder.resolve(CATALOG_FILE));
+            Files.copy(oldFolder.resolve(WEIGHTS_FILE), newFolder.resolve(WEIGHTS_FILE));
+            for (Day day : source.getDays()) {
+                String dayFile = "days/" + day.getFileName();
+                Files.copy(oldFolder.resolve(dayFile), newFolder.resolve(dayFile));
+            }
+        } catch (IOException e) {
+            addError(name, "", "Ο φάκελος δεν γράφεται.");
+            return false;
+        }
+
+        List<String> rows = new ArrayList<>();
+        for (int y = 0; y < height; y++) {
+            rows.add(".".repeat(width)); // all land, the user paints the rest
+        }
+        // every island needs a diesel, so we start with the same one in the corner
+        Diesel old = source.getDiesel();
+        List<Unit> units = new ArrayList<>();
+        units.add(new Diesel("d1", 0, 0, old.getPmin(), old.getPmax(), old.getFuel(), old.getCo2(), old.getStart()));
+
+        Island island = new Island(name, name, budget, new IslandMap(rows), units,
+                new ArrayList<>(), source.getCatalog(), source.getDays());
+        return saveIsland(island);
+    }
+
     private void writeMap(ArrayNode rows, IslandMap map) {
         for (int y = 0; y < map.getHeight(); y++) {
             String row = "";
